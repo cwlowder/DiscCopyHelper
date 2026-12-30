@@ -116,3 +116,6 @@ Real faults show a `DCH-` code with a Copy button (and send a report, if set up)
 situations (no disc, drive unplugged, no room) are plain warnings with no code or report.
 All are logged to `%LOCALAPPDATA%\DiscCopyHelper\problems.txt`. The codes are listed in
 `src/Errors.cs`.
+
+## License
+[MIT](LICENSE)
