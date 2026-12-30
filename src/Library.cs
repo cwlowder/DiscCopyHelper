@@ -34,6 +34,7 @@ namespace DiscCopyHelper
         public int ViewerImages;   // the viewer program's own artwork, left behind
         public int Distinct { get { return Files.Count - Twins.Count; } }
         public string Fingerprint;       // recognizes this disc next time
+        public string Root;              // where it was read from
         public List<Problem> Problems = new List<Problem>();
         public int Thumbnails;
         public DateTime? Taken;          // earliest camera date on the disc
@@ -58,6 +59,7 @@ namespace DiscCopyHelper
         public List<string> New = new List<string>();     // the files that were copied just now
         public int Copied, Duplicates, BackupWaiting;
         public int Repeats;              // extra copies of the same file on this one disc
+        public int Earlier;              // saved the last time, before the copy was interrupted
         public bool Cancelled;
         public bool Complete;            // everything on the disc was dealt with
         public string Folder;            // null when nothing new was found
@@ -207,7 +209,7 @@ namespace DiscCopyHelper
 
         public static Disc Scan(string source, Action<List<string>, string> looking = null)
         {
-            var disc = new Disc();
+            var disc = new Disc { Root = source };
             try { disc.Fingerprint = Fingerprint(source); }
             catch (Exception ex) { disc.Problems.Add(new Problem(216, source, ex)); }
             var seenFiles = new Dictionary<string, string>();
@@ -630,7 +632,9 @@ namespace DiscCopyHelper
 
             // A movie only plays if all its files are together, so it is skipped only as a whole.
             var movie = disc.Files.Where(IsMovieFile).ToList();
-            bool haveMovie = movie.Count > 0;
+            // A disc that was partly copied before carries on where it left off.
+            var earlier = PartlyCopied(disc.Fingerprint);
+            bool haveMovie = movie.Count > 0 && earlier == null;
             var movieKept = new Dictionary<string, string>();
             var keptAt = new Dictionary<string, string>();   // where each disc file is saved
             try
@@ -645,11 +649,27 @@ namespace DiscCopyHelper
             }
             catch (Exception ex) { haveMovie = false; result.Problems.Add(new Problem(203, "checking the movie", ex)); }
 
-            // One new folder per disc, all on one drive.
-            var target = PickFolder(disc.Files.Where(f => !disc.Twins.ContainsKey(f)).Sum(f => SizeOf(f)));
-            var roots = Folders.Select(Locate).Where(r => r != null).ToList();
-            var name = folderName;
-            for (int n = 2; roots.Any(r => Directory.Exists(Path.Combine(r, name))); n++) name = folderName + " (" + n + ")";
+            // What was saved last time and is still there, or was deleted on purpose. Not read again.
+            var already = new Dictionary<string, string>();   // disc file -> hash
+            if (earlier != null)
+                foreach (var file in disc.Files)
+                {
+                    string hash;
+                    if (earlier.Done.TryGetValue(OnDisc(disc, file), out hash) && AlreadyHave(hash, Path.GetFileName(file)))
+                        already[file] = hash;
+                }
+
+            // One folder per disc, all on one drive: the same one as last time if it can be used.
+            var needed = disc.Files.Where(f => !disc.Twins.ContainsKey(f) && !already.ContainsKey(f)).Sum(f => SizeOf(f));
+            var target = earlier == null || earlier.Done.Count == 0 ? null : Folders.FirstOrDefault(f => f.Id == earlier.FolderId
+                && Locate(f) != null && FreeSpace(Locate(f)) - needed > Reserve);
+            var name = target != null ? earlier.Folder : folderName;
+            if (target == null)
+            {
+                target = PickFolder(needed);
+                var roots = Folders.Select(Locate).Where(r => r != null).ToList();
+                for (int n = 2; roots.Any(r => Directory.Exists(Path.Combine(r, name))); n++) name = folderName + " (" + n + ")";
+            }
             var targetRoot = Locate(target);
             var destination = Path.Combine(targetRoot, name);
             var temp = Path.Combine(targetRoot, ".copying.part");
@@ -658,17 +678,34 @@ namespace DiscCopyHelper
                 try { File.Delete(old); }
                 catch (Exception) { }   // expected: still held by a read that was given up on
 
+            Note(disc, result, "folder", target.Id, name, disc.Distinct.ToString(CultureInfo.InvariantCulture));
+            // Files that gave trouble last time go last, so they don't hold up the rest.
+            var order = earlier == null ? disc.Files : disc.Files.OrderBy(f => earlier.Stuck.Contains(OnDisc(disc, f))).ToList();
+
             try
             {
-                for (int i = 0; i < disc.Files.Count; i++)
+                foreach (var source in order)
                 {
                     if (cancelled()) { result.Cancelled = true; break; }
-                    var source = disc.Files[i];
                     bool isMovie = IsMovieFile(source);
+                    string saved;
+                    if (already.TryGetValue(source, out saved))
+                    {
+                        step++;
+                        result.Earlier++;
+                        seen.Add(saved);
+                        handled.Add(source);
+                        keptAt[source] = SavedAt(saved);
+                        if (WasDeleted(saved)) result.LeftDeleted.Add(source);
+                        else result.Folder = destination;
+                        continue;
+                    }
                     // Don't spend time reading a second copy if the first one was fine.
                     // If the first was scratched, this one is read in its place.
                     string twin;
-                    if (disc.Twins.TryGetValue(source, out twin) && handled.Contains(twin))
+                    if (!disc.Twins.TryGetValue(source, out twin) || !handled.Contains(twin))   // or the other way about
+                        twin = disc.Twins.Where(t => t.Value == source && handled.Contains(t.Key)).Select(t => t.Key).FirstOrDefault();
+                    if (twin != null)
                     {
                         result.Repeats++;
                         keptAt[source] = keptAt[twin];
@@ -692,8 +729,14 @@ namespace DiscCopyHelper
                         if (hash == null)   // given up on: the abandoned read still owns that temporary file
                         {
                             temp = Path.Combine(targetRoot, ".copying" + ++abandoned + ".part");
-                            if (cancelled()) { result.Cancelled = true; break; }
+                            if (cancelled())
+                            {
+                                if (leftBehind != null && leftBehind.WasStuck) Note(disc, result, "stuck", OnDisc(disc, source));
+                                result.Cancelled = true;
+                                break;
+                            }
                             result.Problems.Add(new Problem(219, source));
+                            Note(disc, result, "stuck", OnDisc(disc, source));
                             continue;
                         }
                         bool known = AlreadyHave(hash, Path.GetFileName(source));
@@ -709,6 +752,7 @@ namespace DiscCopyHelper
                             handled.Add(source);
                             keptAt[source] = SavedAt(hash);
                             result.Skipped.Add(Skip(source, keptAt[source], true));
+                            Note(disc, result, "done", OnDisc(disc, source), hash);
                             continue;
                         }
                         if (HashFile(temp) != hash)
@@ -735,8 +779,13 @@ namespace DiscCopyHelper
                             catalog[hash] = record;
                             File.AppendAllText(Path.Combine(home, "catalog.txt"), Line(hash, record) + Environment.NewLine, Encoding.UTF8);
                         }
+                        Note(disc, result, "done", OnDisc(disc, source), hash);
                     }
-                    catch (DiscReadException ex) { result.Problems.Add(new Problem(203, source, ex)); }
+                    catch (DiscReadException ex)
+                    {
+                        result.Problems.Add(new Problem(203, source, ex));
+                        Note(disc, result, "stuck", OnDisc(disc, source));
+                    }
                     catch (Exception ex) { result.Problems.Add(new Problem(205, source + " -> " + destination, ex)); }
                 }
             }
@@ -756,6 +805,9 @@ namespace DiscCopyHelper
             result.Complete = !result.Cancelled && !result.Problems.Any(p => (p.Number >= 202 && p.Number <= 205) || p.Number == 219);
             if (result.Complete && disc.Fingerprint != null)
                 try { Remember(disc.Fingerprint, result.Folder == null ? "" : Path.GetFileName(result.Folder)); }
+                catch (Exception ex) { result.Problems.Add(new Problem(217, disc.Fingerprint, ex)); }
+            if (result.Complete && disc.Fingerprint != null)
+                try { File.Delete(UnfinishedFile(disc.Fingerprint)); }
                 catch (Exception ex) { result.Problems.Add(new Problem(217, disc.Fingerprint, ex)); }
             result.Saved.AddRange(keptAt.Values.Concat(movieKept.Where(p => !keptAt.ContainsKey(p.Key)).Select(p => p.Value)));
             result.BackupWaiting = SyncBackup();

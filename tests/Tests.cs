@@ -145,6 +145,50 @@ class Tests
         Check("stop on a healthy file: nothing half copied", 0, Directory.GetFiles(P("main"), "*.part", SearchOption.AllDirectories).Length);
     }
 
+    static void Resuming()
+    {
+        var lib = Fresh();
+        foreach (var n in new[] { "a", "b", "c", "d" }) Photo(P("disc", n + ".jpg"), n);
+        var read = new List<string>();
+        Func<string, Stream> open = path => { lock (read) read.Add(Path.GetFileName(path)); return File.OpenRead(path); };
+        lib.OpenDisc = open;
+        int files = 0;
+        var disc = Library.Scan(P("disc"));
+        var r = lib.Copy(disc, "Trip", (a, b, c) => { if (c != "") files = a; }, () => files >= 2);
+        var part = lib.PartlyCopied(disc.Fingerprint);
+        Check("resume: stopped part way", true, r.Cancelled && r.Copied > 0 && r.Copied < 4);
+        Check("resume: remembered", r.Copied, part.Done.Count);
+        Check("resume: total", 4, part.Total);
+
+        int first = r.Copied;
+        lib = new Library(P("home")) { Reserve = 0 };   // restart the program
+        lib.OpenDisc = open;
+        read.Clear();
+        r = lib.Copy(Library.Scan(P("disc")), "Another name", (a, b, c) => { }, () => false);
+        Check("resume: only the rest read", 4 - first, read.Count);
+        Check("resume: rest copied", 4 - first, r.Copied);
+        Check("resume: counted from last time", first, r.Earlier);
+        Check("resume: one folder", "Trip", string.Join(",", Directory.GetDirectories(P("main")).Select(Path.GetFileName).Where(n => n != Library.DeletedFolder)));
+        Check("resume: all there", 4, Media(P("main")).Count);
+        Check("resume: safe to put away", null, lib.WhyNotSafe(disc, r));
+        Check("resume: forgotten once complete", true, lib.PartlyCopied(disc.Fingerprint) == null);
+
+        // A file that failed is tried last, and one removed by hand is copied again.
+        lib = Fresh();
+        foreach (var n in new[] { "a", "b", "c" }) Photo(P("disc", n + ".jpg"), n);
+        lib.OpenDisc = path => path.EndsWith("a.jpg") ? throw new IOException("CRC") : (Stream)File.OpenRead(path);
+        disc = Library.Scan(P("disc"));
+        r = lib.Copy(disc, "Bad", (a, b, c) => { }, () => false);
+        Check("resume: failed file remembered", "a.jpg", string.Join(",", lib.PartlyCopied(disc.Fingerprint).Stuck));
+        var renamed = lib.Rename(P("main", "Bad"), "Better");
+        File.Delete(Path.Combine(renamed, "b.jpg"));
+        read.Clear();
+        lib.OpenDisc = open;
+        r = lib.Copy(Library.Scan(P("disc")), "x", (a, b, c) => { }, () => false);
+        Check("resume: removed one again, failed one last", "b.jpg,a.jpg", string.Join(",", read));
+        Check("resume: follows a rename", "Better/a.jpg,Better/b.jpg,Better/c.jpg", string.Join(",", Media(P("main"))));
+    }
+
     static Library Fresh()
     {
         tmp = Path.Combine(Path.GetTempPath(), "dch-" + Guid.NewGuid().ToString("N"));
@@ -469,6 +513,7 @@ class Tests
         Check("has timestamp", true, json.GetProperty("created_utc").GetString().EndsWith("Z"));
 
         StuckDiscs();
+        Resuming();
 
         // Every "catch" must report its problem, pass it on, or say why it is expected.
         var source = new DirectoryInfo(AppContext.BaseDirectory);

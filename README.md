@@ -82,6 +82,10 @@ pictures is not marked as copied, so copying it again tries them. What happened 
 is noted in the problem log and, if reports are set up, sent automatically, to help find out why
 some drives take so long.
 
+**Finishing a disc.** If a copy is stopped, has skipped files, or the program closes partway, putting
+the disc back says how much was copied. **Copy this disc** then gets the rest into the same folder,
+without asking for a name or rereading what is saved. Files that gave trouble are tried last.
+
 **Deleting.** **Review these pictures** (after a copy) shows the current picture beside a grid
 of the batch: K keeps, D deletes. On **My pictures**, right-click or press Del. Deleted files
 move to `Deleted pictures` in the same picture folder. Ctrl+Z or the **Deleted** tab restores

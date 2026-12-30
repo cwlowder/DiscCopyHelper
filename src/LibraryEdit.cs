@@ -110,6 +110,7 @@ namespace DiscCopyHelper
                 }
             }
             SaveCatalog();
+            RenameUnfinished(id, old, name);
 
             // The same folder among the deleted pictures and on the backup drive.
             var others = new List<string> { Path.Combine(root, DeletedFolder) };

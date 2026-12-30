@@ -37,6 +37,7 @@ namespace DiscCopyHelper
         // What is known about the disc in the drive, so it is only examined once.
         string discKey;
         Library.PastDisc copiedBefore;
+        Unfinished partlyCopied;
 
         void BuildCopyPage()
         {
@@ -163,6 +164,7 @@ namespace DiscCopyHelper
                 Exception error = null;
                 string key = null;
                 var past = copiedBefore;
+                var partly = partlyCopied;
                 string print = null;
                 bool trayOpen = false;
                 string trayError = null;
@@ -181,14 +183,21 @@ namespace DiscCopyHelper
                     if (key != discKey)
                     {
                         past = null;
+                        partly = null;
                         Ui(() => { if (!justCopied) ShowChecking("Reading the disc..."); });
-                        try { print = Library.Fingerprint(drive); past = library.Recall(print); }
+                        try
+                        {
+                            print = Library.Fingerprint(drive);
+                            past = library.Recall(print);
+                            partly = library.PartlyCopied(print);
+                        }
                         catch (Exception ex) { library.Problems.Add(216, drive, ex); }
                     }
                 }
                 else
                 {
                     past = null;
+                    partly = null;
                     if (error == null) trayOpen = TrayOpen(out trayError);
                 }
                 Ui(() =>
@@ -210,16 +219,22 @@ namespace DiscCopyHelper
                     if (drive == null && error == null && hadDisc) ClearResults();
                     if (error == null) hadDisc = drive != null;
                     discKey = key;
+                    // Nothing saved yet isn't worth mentioning. A part-done disc beats an older full copy.
+                    partlyCopied = partly;
+                    if (partly != null && partly.Done.Count > 0) past = null;
                     copiedBefore = past;
                     if (past != null)
                         text = "You already copied this disc on " + past.When.ToString("MMMM d, yyyy")
                             + (past.Folder == "" ? "." : ",\ninto \"" + past.Folder + "\".");
+                    bool part = partly != null && partly.Done.Count > 0;
+                    if (part)
+                        text = "You copied " + Math.Min(partly.Done.Count, partly.Total) + " of " + partly.Total + " from this disc.\nPress Copy this disc to get the rest.";
                     bool finished = justCopied && drive != null;   // not ejected yet, so no warning
                     if (finished) text = Finished;
                     // If checking fails, leave the button usable so she can still try.
                     discReady = drive != null || error != null;
                     discState.Text = text;
-                    discState.ForeColor = drive != null && (past == null || finished) ? Color.FromArgb(0, 110, 40) : Color.FromArgb(160, 60, 0);
+                    discState.ForeColor = drive != null && ((past == null && !part) || finished) ? Color.FromArgb(0, 110, 40) : Color.FromArgb(160, 60, 0);
                     copyButton.Enabled = copyItem.Enabled = discReady;
                     ShowProblems();
                     if (error != null && !discCheckFailed)
@@ -423,10 +438,17 @@ namespace DiscCopyHelper
                         ShowProblems(disc.Problems);
                         return;
                     }
-                    Progress("Waiting for you to name the disc...", 0);
-                    var typed = AskName(disc);
-                    if (typed == null) { SetBusy(false); status.Text = "Nothing was copied."; return; }
-                    var name = Library.FolderName(disc.Date, typed, DateTime.Today);
+                    // Finishing a disc that was started before: it already has a name and a folder.
+                    var earlier = library.PartlyCopied(disc.Fingerprint);
+                    string name;
+                    if (earlier != null && earlier.Done.Count > 0) name = earlier.Folder;
+                    else
+                    {
+                        Progress("Waiting for you to name the disc...", 0);
+                        var typed = AskName(disc);
+                        if (typed == null) { SetBusy(false); status.Text = "Nothing was copied."; return; }
+                        name = Library.FolderName(disc.Date, typed, DateTime.Today);
+                    }
                     discState.Text = "Copying the disc...";
                     discState.ForeColor = Theme.Heading;
                     Background(() => CopyNow(source, fromDisc, disc, name), 208, source + " -> " + name);
@@ -437,7 +459,8 @@ namespace DiscCopyHelper
         void CopyNow(string source, bool fromDisc, Disc disc, string name)
         {
             long total = 0, copied = 0;
-            foreach (var file in disc.Files.Where(f => !disc.Twins.ContainsKey(f)))
+            var earlier = library.PartlyCopied(disc.Fingerprint);
+            foreach (var file in disc.Files.Where(f => !disc.Twins.ContainsKey(f) && !Library.SavedBefore(earlier, disc, f)))
                 try { total += new FileInfo(file).Length; }
                 catch (Exception) { }   // expected: copying this file reports the real error
             var clock = Stopwatch.StartNew();
@@ -565,10 +588,11 @@ namespace DiscCopyHelper
         string Summary(CopyResult r)
         {
             var text = new StringBuilder(r.Cancelled ? "Stopped. " + r.Copied + " files were copied before stopping."
-                : r.Copied == 0 && r.Problems.Count == 0 && r.LeftDeleted.Count == 0 ? "You already have everything on this disc."
+                : r.Copied == 0 && r.Earlier == 0 && r.Problems.Count == 0 && r.LeftDeleted.Count == 0 ? "You already have everything on this disc."
                 : "Done!  New: " + Library.Count(r.New) + ".\nYou already had: " + Library.Count(r.Skipped.Where(x => x.FullyCompared).Select(x => x.Source)) + ".");
             int skipped = r.Problems.Count(p => p.Number == 219);
             if (skipped > 0) text.Append("\nSkipped, not copied: " + skipped + ".");
+            if (r.Earlier > 0) text.Append("\nCopied last time: " + r.Earlier + ".");
             if (r.Repeats > 0) text.Append("\nThis disc had some files twice (" + r.Repeats + " in all). I kept one of each.");
             if (r.Folder != null) text.Append("\nSaved in: " + r.Folder);
             if (r.BackupWaiting > 0 && !library.BackupOverlaps) text.Append("\n" + r.BackupWaiting + " files still need a backup copy. Plug in the backup drive before the next disc.");
