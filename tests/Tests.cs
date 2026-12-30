@@ -64,6 +64,17 @@ class Tests
         public override int Read(byte[] buffer, int offset, int count) { release.WaitOne(); throw new IOException("CRC error"); }
     }
 
+    // A big healthy file: data keeps arriving, a little at a time.
+    class SlowStream : MemoryStream
+    {
+        int chunks = 60;
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            System.Threading.Thread.Sleep(50);
+            return chunks-- > 0 ? 1 : 0;
+        }
+    }
+
     static void StuckDiscs()
     {
         var lib = Fresh();
@@ -117,6 +128,21 @@ class Tests
         Check("stop while stuck: stopped", true, r.Cancelled && clock.Elapsed.TotalSeconds < 10);
         Check("stop while stuck: earlier files kept", 1, r.Copied);
         never.Set();
+
+        // Stopping part way through a healthy file is nothing to report.
+        lib = Fresh();
+        Photo(P("disc", "a.jpg"), "a");
+        var noted = new List<string>();
+        stop = false;
+        lib.StopGrace = TimeSpan.FromMilliseconds(200);
+        lib.OpenDisc = path => new SlowStream();
+        lib.BytesCopied = n => stop = true;
+        lib.StuckNote = (history, report) => noted.Add(history);
+        r = lib.Copy(Library.Scan(P("disc")), "Video", (a, b, c) => { }, () => stop);
+        System.Threading.Thread.Sleep(500);   // let the abandoned read end
+        Check("stop on a healthy file: stopped", true, r.Cancelled && r.Copied == 0);
+        Check("stop on a healthy file: nothing noted", 0, noted.Count);
+        Check("stop on a healthy file: nothing half copied", 0, Directory.GetFiles(P("main"), "*.part", SearchOption.AllDirectories).Length);
     }
 
     static Library Fresh()
