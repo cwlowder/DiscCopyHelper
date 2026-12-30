@@ -4,7 +4,6 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.ExceptionServices;
-using System.Runtime.InteropServices;
 using System.Threading;
 
 namespace DiscCopyHelper
@@ -22,40 +21,13 @@ namespace DiscCopyHelper
         /// Give up on the file being read. Only does something while the disc is not answering.
         public void SkipFile() { skip = true; }
 
+        // A stuck read is simply left to finish by itself. Don't try to cancel it
+        // (CancelSynchronousIo): that call can hang for as long as the drive does.
         class DiscJob
         {
             public Thread Thread;
             public volatile bool Abandoned;
             public volatile int LastData = Environment.TickCount;
-            IntPtr handle;
-
-            [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
-            [DllImport("kernel32.dll")] static extern IntPtr OpenThread(uint access, bool inherit, uint id);
-            [DllImport("kernel32.dll")] static extern bool CancelSynchronousIo(IntPtr thread);
-            [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
-
-            static bool Windows { get { return Environment.OSVersion.Platform == PlatformID.Win32NT; } }
-
-            public void Started()
-            {
-                if (Windows) lock (this) handle = OpenThread(0x0001, false, GetCurrentThreadId());
-            }
-
-            public void Finished()
-            {
-                lock (this)
-                {
-                    if (handle != IntPtr.Zero) CloseHandle(handle);
-                    handle = IntPtr.Zero;
-                }
-            }
-
-            /// Leave the thread to end by itself, asking Windows to cut its read short.
-            public void Abandon()
-            {
-                Abandoned = true;
-                lock (this) if (handle != IntPtr.Zero) CancelSynchronousIo(handle);   // not every drive obeys
-            }
         }
 
         /// Copies one file and returns the hash of what was read, or null if it was given up on.
@@ -66,7 +38,6 @@ namespace DiscCopyHelper
             Exception error = null;
             job.Thread = new Thread(() =>
             {
-                job.Started();
                 try
                 {
                     hash = CopyHashing(source, target, n =>
@@ -79,7 +50,6 @@ namespace DiscCopyHelper
                 catch (Exception ex) { error = ex; }   // passed on below
                 finally
                 {
-                    job.Finished();
                     if (job.Abandoned)
                         try { File.Delete(target); }
                         catch (Exception) { }   // expected: drive gone; the next copy tidies it up
@@ -97,7 +67,7 @@ namespace DiscCopyHelper
                 if (stopping == null && cancelled()) stopping = Stopwatch.StartNew();
                 if ((stuck && skip) || (stopping != null && stopping.Elapsed >= StopGrace))
                 {
-                    job.Abandon();
+                    job.Abandoned = true;
                     leftBehind = job;
                     if (stuck) Stuck(false);
                     return null;
