@@ -91,6 +91,21 @@ namespace DiscCopyHelper
             copyPage.Controls.Add(Theme.Header("Copy a disc", "Put a disc in the computer, then press Copy this disc."));
         }
 
+        /// Logs what a stuck disc did and, if reports are set up, sends it without bothering anyone.
+        void NoteStuck(string history, bool report)
+        {
+            var log = Path.Combine(home, "problems.txt");
+            var latest = history.TrimEnd().Split('\n').Last().Trim();
+            try
+            {
+                File.AppendAllText(log, "Disc: " + latest + Environment.NewLine);
+                if (!report || Reporter.Current == null) return;
+                Reporter.Current.Queue(Reporter.Current.FeedbackReport(Application.ProductVersion, "Stuck picture (automatic)", latest, history));
+                Reporter.Current.FlushInBackground();
+            }
+            catch (Exception ex) { library.Problems.Add(604, log, ex); }   // shown when the copy ends
+        }
+
         /// Stopping can take a moment, so say at once that the press was noticed.
         void StopCopying()
         {
@@ -464,6 +479,7 @@ namespace DiscCopyHelper
                 skipButton.Visible = stuck;
                 discState.Text = stuck ? "This picture is taking a long time. The disc may be scratched." : "Copying the disc...";
             });
+            library.StuckNote = NoteStuck;
             library.Releasing = waiting => say(!waiting ? "Copying the disc..."
                 : "Waiting for the disc drive. If this takes long, press the eject button on the drive.");
             var result = library.Copy(disc, name, (done, count, file) =>

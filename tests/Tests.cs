@@ -72,6 +72,13 @@ class Tests
         Photo(P("disc", "c.jpg"), "c");
         var release = new System.Threading.ManualResetEvent(false);
         int offers = 0;
+        var notes = new List<string>();
+        var sent = new List<string>();
+        lib.StuckNote = (history, report) =>
+        {
+            var latest = history.TrimEnd().Split('\n').Last();
+            lock (notes) { notes.Add(latest); if (report) sent.Add(latest); }
+        };
         lib.StuckAfter = TimeSpan.FromMilliseconds(300);
         lib.OpenDisc = path => path.EndsWith("b.jpg") ? new StuckStream(release) : (Stream)File.OpenRead(path);
         lib.Stuck = stuck =>
@@ -83,6 +90,10 @@ class Tests
         };
         var r = Run(lib, P("disc"), "Scratched");
         Check("skip: others copied", 2, r.Copied);
+        Check("skip: logged stuck, gave up, let go", 3, notes.Count);
+        Check("skip: two reports", 2, sent.Count);
+        Check("skip: says why it gave up", true, sent[0].Contains("Skip was pressed"));
+        Check("skip: says what the drive answered", true, sent[1].Contains("the drive let go") && sent[1].Contains("CRC error"));
         Check("skip: offered only for the stuck file", 1, offers);
         Check("skip: reported", "219", Codes(r.Problems));
         Check("skip: disc not complete", false, r.Complete);
