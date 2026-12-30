@@ -1,0 +1,9 @@
+<!-- Where this build sends error and feedback reports.
+     Copy to report.props (which git ignores) and fill in, or set environment variables
+     with these names. Leave empty to build a copy that sends nothing. -->
+<Project>
+  <PropertyGroup>
+    <DCH_REPORT_URL></DCH_REPORT_URL>
+    <DCH_REPORT_TOKEN></DCH_REPORT_TOKEN>
+  </PropertyGroup>
+</Project>

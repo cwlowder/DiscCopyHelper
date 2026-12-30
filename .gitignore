@@ -1,0 +1,13 @@
+# Private report address and token
+report.props
+
+# Build output. A built .exe contains whatever is in report.props.
+bin/
+obj/
+dist/DiscCopyHelper.exe
+dist/usb/
+__pycache__/
+
+# Screenshot kit for the USB stick, and unused screenshots
+dist/SCREENSHOTS/
+docs/screenshots/spares/

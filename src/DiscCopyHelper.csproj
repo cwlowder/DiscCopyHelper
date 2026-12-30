@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Private report address and token. Not in git: see report.props.example. -->
+  <Import Project="../report.props" Condition="Exists('../report.props')" />
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>DiscCopyHelper</AssemblyName>
+    <DebugType>none</DebugType>
+    <LangVersion>7.3</LangVersion>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <!-- The version comes from git tags: see the VersionFromGit target below. -->
+    <Version>0.0.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Stamped at each build, so reports say which build she has, even between tags. -->
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>Built</_Parameter1>
+      <_Parameter2>$([System.DateTime]::UtcNow.ToString("yyyy-MM-dd HH:mm")) UTC</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+  <ItemGroup Condition="'$(DCH_REPORT_URL)' != ''">
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>ReportUrl</_Parameter1>
+      <_Parameter2>$(DCH_REPORT_URL)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+  <ItemGroup Condition="'$(DCH_REPORT_TOKEN)' != ''">
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>ReportToken</_Parameter1>
+      <_Parameter2>$(DCH_REPORT_TOKEN)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="logo.png" LogicalName="logo.png" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Drawing" />
+  </ItemGroup>
+  <!-- A commit tagged v1.2.3 builds as 1.2.3. Later commits show as 1.2.3-4-gabc1234, and
+       uncommitted changes add "-dirty". Without git or a tag the version stays 0.0.0. -->
+  <Target Name="VersionFromGit" BeforeTargets="GetAssemblyVersion;GenerateAssemblyInfo">
+    <Exec Command="git describe --tags --match &quot;v[0-9]*&quot; --abbrev=0" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="GitTag" />
+      <Output TaskParameter="ExitCode" PropertyName="GitTagExit" />
+    </Exec>
+    <Exec Command="git describe --tags --match &quot;v[0-9]*&quot; --dirty" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="GitDescribe" />
+      <Output TaskParameter="ExitCode" PropertyName="GitDescribeExit" />
+    </Exec>
+    <PropertyGroup Condition="'$(GitTagExit)' == '0' And '$(GitDescribeExit)' == '0'">
+      <Version>$(GitTag.Substring(1))</Version>
+      <InformationalVersion>$(GitDescribe.Substring(1))</InformationalVersion>
+    </PropertyGroup>
+  </Target>
+</Project>

@@ -1,0 +1,5 @@
+Disc Copy Helper
+
+1. Double-click "INSTALL (double-click me)".
+2. If Windows asks whether to run it, choose Run (or "More info", then "Run anyway").
+3. Open "Disc Copy Helper" from the Desktop and go to "Where to save" first.
