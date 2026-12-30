@@ -1,4 +1,4 @@
-// Sends error and feedback reports to the webhook chosen at build time (see report.props.example). Reports are saved to disk first,
+// Sends error and feedback reports to the webhook named in report.config (see report.config.example). Reports are saved to disk first,
 // so ones made while offline are sent later. No user interface here.
 using System;
 using System.Collections;
@@ -42,11 +42,23 @@ namespace DiscCopyHelper
         /// When this copy of the program was built.
         public static readonly string Built = Stamped("Built") ?? "unknown";
 
-        /// A reporter for the address this copy was built with, or null if it was built without one.
-        public static Reporter FromBuild(string homeFolder)
+        public const string ConfigFile = "report.config";
+
+        /// A reporter for the address in report.config, or null if there is no file or no address.
+        public static Reporter FromConfig(string homeFolder)
         {
-            var url = Stamped("ReportUrl");
-            return string.IsNullOrEmpty(url) ? null : new Reporter(homeFolder, url, Stamped("ReportToken"));
+            var path = Path.Combine(homeFolder, ConfigFile);
+            if (!File.Exists(path)) return null;
+            string url = null, token = null;
+            foreach (var line in File.ReadAllLines(path))
+            {
+                var parts = line.Split(new[] { '=' }, 2);
+                if (parts.Length < 2) continue;   // comments and blank lines
+                var key = parts[0].Trim().ToLowerInvariant();
+                if (key == "url") url = parts[1].Trim();
+                if (key == "token") token = parts[1].Trim();
+            }
+            return string.IsNullOrEmpty(url) ? null : new Reporter(homeFolder, url, token);
         }
 
         /// The fields every report has. The computer ID is random, not the computer's name.

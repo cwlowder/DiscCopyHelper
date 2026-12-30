@@ -60,6 +60,7 @@ namespace DiscCopyHelper
             { 603, "The details couldn't be copied. Select the text and press Ctrl+C instead." },
             { 604, "The problem log couldn't be written." },
             { 605, "The report couldn't be sent yet. It will be sent automatically later." },
+            { 606, "The settings for sending reports couldn't be read, so reports aren't being sent." },
         };
 
         /// Everyday situations she can sort out herself. Shown as plain warnings: no code, no report.

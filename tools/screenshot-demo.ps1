@@ -151,6 +151,8 @@ if (Test-Path $appData) { Rename-Item $appData (Split-Path $saved -Leaf) }
 New-Item -ItemType Directory $appData | Out-Null
 Set-Content (Join-Path $appData $flag) 'made by screenshot-demo.ps1'
 Set-Content (Join-Path $appData 'tutorial-shown.txt') 'yes'
+# So the screens look set up for reports. This address goes nowhere.
+Set-Content (Join-Path $appData 'report.config') 'url=http://127.0.0.1:9/hook'
 New-Item -ItemType Directory "$demo\Backup" | Out-Null
 Set-Content "$demo\Pictures\.disccopyhelper-id" 'demo-pictures'
 Set-Content "$demo\Backup\.disccopyhelper-id" 'demo-backup'

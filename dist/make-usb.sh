@@ -19,6 +19,13 @@ read -rp "ERASE everything on $DEV? Type yes: " answer
 mkdir -p "$SRC/files"
 cp "$ROOT/installer/INSTALL (double-click me).bat" "$ROOT/installer/READ ME.txt" "$SRC/"
 cp "$ROOT/installer/install.ps1" "$EXE" "$SRC/files/"
+rm -f "$SRC/files/report.config"
+if [ -f "$ROOT/report.config" ]; then
+    cp "$ROOT/report.config" "$SRC/files/"
+    echo "This stick will set up reports (report.config, including its token)."
+else
+    echo "No report.config: the installed program will send nothing."
+fi
 
 for part in $(lsblk -lnpo NAME "$DEV"); do umount "$part" 2>/dev/null || true; done
 wipefs -a "$DEV"

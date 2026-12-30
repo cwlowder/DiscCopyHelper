@@ -25,7 +25,8 @@ namespace DiscCopyHelper
                 if (!first) { MessageBox.Show("Disc Copy Helper is already open."); return; }
                 var home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DiscCopyHelper");
                 Directory.CreateDirectory(home);
-                Reporter.Current = Reporter.FromBuild(home);   // null: this build sends nothing
+                try { Reporter.Current = Reporter.FromConfig(home); }   // null: nothing is sent
+                catch (Exception ex) { ErrorDialog.Show(home, new[] { new Problem(606, home, ex) }); }
                 if (Reporter.Current != null) Reporter.Current.FlushInBackground();   // anything left from last time
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
                 Application.ThreadException += (s, e) => ErrorDialog.Show(home, new[] { new Problem(100, null, e.Exception) });

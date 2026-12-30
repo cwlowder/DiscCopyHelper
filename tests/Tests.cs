@@ -341,11 +341,22 @@ class Tests
         File.Delete(P("wg", "autorun.inf"));
                 Check("ordinary folders untouched", 7, Library.Scan(P("wg")).Files.Count);
 
+        // The report settings file.
+        lib = Fresh();
+        Directory.CreateDirectory(P("config"));
+        Check("no config, no reports", true, Reporter.FromConfig(P("config")) == null);
+        File.WriteAllText(P("config", "report.config"), "# comment\r\nurl=\r\ntoken=x\r\n");
+        Check("empty address, no reports", true, Reporter.FromConfig(P("config")) == null);
+        File.WriteAllText(P("config", "report.config"), " URL = https://example.invalid/hook?a=b \r\n", Encoding.UTF8);
+        Check("address read", true, Reporter.FromConfig(P("config")) != null);
+
         // Reports, against a pretend server on this computer (never the real one).
         lib = Fresh();
+        Directory.CreateDirectory(P("home"));
+        File.WriteAllText(P("home", "report.config"), "url=http://127.0.0.1:47613/hook\r\ntoken=test-token\r\n");
         var listener = new System.Net.HttpListener();
         listener.Prefixes.Add("http://127.0.0.1:47613/");
-        var reporter = new Reporter(P("home"), "http://127.0.0.1:47613/hook", "test-token");
+        var reporter = Reporter.FromConfig(P("home"));
         var bad = new Problem(203, "E:\\Pictures\\a \"b\".jpg", new IOException("line1\nline2"));
         reporter.Queue(reporter.ErrorReport("1.0", new[] { bad }, null));
         Check("offline keeps the report", true, reporter.Flush() != null && Directory.GetFiles(P("home", "outbox")).Length == 1);

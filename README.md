@@ -63,6 +63,7 @@ For a USB installer with shortcuts, build first, then either run
     USB:\READ ME.txt                       from installer/
     USB:\files\install.ps1                 from installer/
     USB:\files\DiscCopyHelper.exe          from your build
+    USB:\files\report.config               optional, to receive reports (below)
 
 ## Using it
 1. **Where to save**: "Use all my drives", or add a folder. Choose a backup drive if possible.
@@ -87,21 +88,25 @@ them, and re-inserting the disc does not copy them again unless you say yes when
 Copy-protected movies are not supported.
 
 ## Error and feedback reports (optional)
-**A build from a fresh clone sends nothing.** Problems are shown and logged, and
+**Out of the box nothing is sent.** Problems are shown and logged, and
 **Help > Report a problem or idea** saves a text file to the Desktop.
 
-To have reports sent to you, copy `report.props.example` to `report.props` and fill in your
-address, or set the same names as environment variables, then build. `report.props` wins if
-both are set, and git ignores it.
+To have reports sent to you, copy `report.config.example` to `report.config` and fill it in.
+Git ignores it, and it is never built into the program.
 
-| Name | Meaning |
+| Line | Meaning |
 | --- | --- |
-| `DCH_REPORT_URL` | Where to POST reports. Empty turns sending off. Use `https`. |
-| `DCH_REPORT_TOKEN` | Optional. Sent as `Authorization: Bearer <token>`. |
+| `url=` | Where to POST reports. Empty turns sending off. Use `https`. |
+| `token=` | Optional. Sent as `Authorization: Bearer <token>`. |
 
-> **The token is not secret once you hand out the program.** It is stored inside the `.exe`,
-> where anyone can read it. Give it permission to add reports and nothing else, limit the
-> rate on your server, and don't publish a build made with your own `report.props`.
+The installer copies `report.config` from its `files` folder to
+`%LOCALAPPDATA%\DiscCopyHelper\report.config`; `make-usb.sh` puts it there for you. You can also
+create or edit that file by hand, then reopen the program. Installing without one leaves an
+existing file alone.
+
+> **The token is not secret from anyone who has the installer or uses the computer.** It is
+> plain text. Give it permission to add reports and nothing else, limit the rate on your
+> server, and don't share an installer that has your `report.config` in it.
 
 Each report is one JSON object. Any `2xx` answer counts as received; otherwise it is kept and
 retried later (the newest 50 are kept).

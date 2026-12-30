@@ -1,7 +1,7 @@
 # Private report address and token
-report.props
+report.config
 
-# Build output. A built .exe contains whatever is in report.props.
+# Build output
 bin/
 obj/
 dist/DiscCopyHelper.exe

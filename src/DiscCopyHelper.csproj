@@ -1,6 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Private report address and token. Not in git: see report.props.example. -->
-  <Import Project="../report.props" Condition="Exists('../report.props')" />
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net48</TargetFramework>
@@ -18,18 +16,6 @@
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>Built</_Parameter1>
       <_Parameter2>$([System.DateTime]::UtcNow.ToString("yyyy-MM-dd HH:mm")) UTC</_Parameter2>
-    </AssemblyAttribute>
-  </ItemGroup>
-  <ItemGroup Condition="'$(DCH_REPORT_URL)' != ''">
-    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
-      <_Parameter1>ReportUrl</_Parameter1>
-      <_Parameter2>$(DCH_REPORT_URL)</_Parameter2>
-    </AssemblyAttribute>
-  </ItemGroup>
-  <ItemGroup Condition="'$(DCH_REPORT_TOKEN)' != ''">
-    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
-      <_Parameter1>ReportToken</_Parameter1>
-      <_Parameter2>$(DCH_REPORT_TOKEN)</_Parameter2>
     </AssemblyAttribute>
   </ItemGroup>
   <ItemGroup>

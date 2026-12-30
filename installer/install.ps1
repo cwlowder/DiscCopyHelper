@@ -17,6 +17,15 @@ try {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'DiscCopyHelper.exe') -Destination $exe -Force
     Unblock-File -LiteralPath $exe
 
+    # Where reports go, if whoever prepared this installer filled that in.
+    $step = 'setting up reports'
+    $config = Join-Path $PSScriptRoot 'report.config'
+    if (Test-Path -LiteralPath $config) {
+        $data = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'DiscCopyHelper'
+        New-Item -ItemType Directory -Force -Path $data | Out-Null
+        Copy-Item -LiteralPath $config -Destination (Join-Path $data 'report.config') -Force
+    }
+
     $step = 'making shortcuts'
     $shell = New-Object -ComObject WScript.Shell
     foreach ($place in 'Desktop', 'Programs') {

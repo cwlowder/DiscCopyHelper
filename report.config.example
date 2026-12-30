@@ -1,0 +1,5 @@
+# Where Disc Copy Helper sends error and feedback reports. Without this file nothing is sent.
+# Copy to report.config (which git ignores) and fill in. The installer puts it on the computer.
+url=
+# Optional: sent as "Authorization: Bearer <token>".
+token=
