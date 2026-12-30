@@ -75,6 +75,11 @@ For a USB installer with shortcuts, build first, then either run
 
 The **Help** menu has a tutorial (F1, also shown on first run) and the list of error codes.
 
+**Scratched discs.** If nothing can be read for 20 seconds, **Skip this picture** appears, and the
+rest of the disc is still copied. The drive may take a while to let go of a skipped picture; its own
+eject button hurries it. **Stop copying** works even while a picture is stuck. A disc with skipped
+pictures is not marked as copied, so copying it again tries them.
+
 **Deleting.** **Review these pictures** (after a copy) shows the current picture beside a grid
 of the batch: K keeps, D deletes. On **My pictures**, right-click or press Del. Deleted files
 move to `Deleted pictures` in the same picture folder. Ctrl+Z or the **Deleted** tab restores

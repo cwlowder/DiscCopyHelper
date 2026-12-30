@@ -33,6 +33,7 @@ namespace DiscCopyHelper
             { 216, "I couldn't check whether this disc was copied before." },
             { 217, "The disc was copied, but I couldn't note that down, so I may not recognize it next time." },
             { 218, "I couldn't tell whether the disc tray is open. Copying still works." },
+            { 219, "You skipped some pictures, so they are not copied yet. Wipe the disc and copy it again to try them." },
             // Backup and record keeping
             { 301, "The backup drive isn't plugged in. Plug it in before the next disc." },
             { 302, "The backup drive is full." },
@@ -65,7 +66,7 @@ namespace DiscCopyHelper
 
         /// Everyday situations she can sort out herself. Shown as plain warnings: no code, no report.
         /// Codes are only for real faults that need looking into.
-        public static readonly HashSet<int> Warnings = new HashSet<int> { 206, 211, 212, 301, 302, 304, 403, 404 };
+        public static readonly HashSet<int> Warnings = new HashSet<int> { 206, 211, 212, 219, 301, 302, 304, 403, 404 };
 
         public static string Code(int number) { return "DCH-" + number; }
 

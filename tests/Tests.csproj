@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../src/Library.cs" />
+    <Compile Include="../src/DiscReader.cs" />
     <Compile Include="../src/LibraryEdit.cs" />
     <Compile Include="../src/Errors.cs" />
     <Compile Include="../src/Reporter.cs" />

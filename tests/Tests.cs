@@ -56,6 +56,58 @@ class Tests
         return lib.Copy(disc, Library.FolderName(disc.Date, name, new DateTime(2026, 1, 2)), (a, b, c) => { }, () => false);
     }
 
+    // A file on a scratched disc: reading it waits until the "drive" is released.
+    class StuckStream : MemoryStream
+    {
+        readonly System.Threading.ManualResetEvent release;
+        public StuckStream(System.Threading.ManualResetEvent release) { this.release = release; }
+        public override int Read(byte[] buffer, int offset, int count) { release.WaitOne(); throw new IOException("CRC error"); }
+    }
+
+    static void StuckDiscs()
+    {
+        var lib = Fresh();
+        Photo(P("disc", "a.jpg"), "a");
+        Photo(P("disc", "b.jpg"), "b");
+        Photo(P("disc", "c.jpg"), "c");
+        var release = new System.Threading.ManualResetEvent(false);
+        int offers = 0;
+        lib.StuckAfter = TimeSpan.FromMilliseconds(300);
+        lib.OpenDisc = path => path.EndsWith("b.jpg") ? new StuckStream(release) : (Stream)File.OpenRead(path);
+        lib.Stuck = stuck =>
+        {
+            if (!stuck) return;
+            offers++;
+            lib.SkipFile();
+            new System.Threading.Timer(o => release.Set(), null, 800, -1);   // the drive gives up later
+        };
+        var r = Run(lib, P("disc"), "Scratched");
+        Check("skip: others copied", 2, r.Copied);
+        Check("skip: offered only for the stuck file", 1, offers);
+        Check("skip: reported", "219", Codes(r.Problems));
+        Check("skip: disc not complete", false, r.Complete);
+        Check("skip: nothing half copied", 0, Directory.GetFiles(P("main"), "*.part", SearchOption.AllDirectories).Length);
+        lib.OpenDisc = File.OpenRead;
+        Check("skip: tried again later", 1, Run(lib, P("disc"), "Again").Copied);
+
+        // "Stop" works even though the read never comes back.
+        lib = Fresh();
+        Photo(P("disc", "a.jpg"), "a");
+        Photo(P("disc", "b.jpg"), "b");
+        var never = new System.Threading.ManualResetEvent(false);
+        bool stop = false;
+        lib.StuckAfter = TimeSpan.FromMilliseconds(200);
+        lib.StopGrace = TimeSpan.FromMilliseconds(200);
+        lib.OpenDisc = path => path.EndsWith("b.jpg") ? new StuckStream(never) : (Stream)File.OpenRead(path);
+        lib.Stuck = stuck => { if (stuck) stop = true; };
+        var disc = Library.Scan(P("disc"));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        r = lib.Copy(disc, "Stopped", (a, b, c) => { }, () => stop);
+        Check("stop while stuck: stopped", true, r.Cancelled && clock.Elapsed.TotalSeconds < 10);
+        Check("stop while stuck: earlier files kept", 1, r.Copied);
+        never.Set();
+    }
+
     static Library Fresh()
     {
         tmp = Path.Combine(Path.GetTempPath(), "dch-" + Guid.NewGuid().ToString("N"));
@@ -378,6 +430,8 @@ class Tests
         Check("json code", "DCH-203", json.GetProperty("problems")[0].GetProperty("code").GetString());
         Check("json escaping", bad.About, json.GetProperty("problems")[0].GetProperty("about").GetString());
         Check("has timestamp", true, json.GetProperty("created_utc").GetString().EndsWith("Z"));
+
+        StuckDiscs();
 
         // Every "catch" must report its problem, pass it on, or say why it is expected.
         var source = new DirectoryInfo(AppContext.BaseDirectory);

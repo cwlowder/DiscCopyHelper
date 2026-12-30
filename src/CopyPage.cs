@@ -13,7 +13,7 @@ namespace DiscCopyHelper
 {
     partial class MainForm
     {
-        Button copyButton, ejectButton, folderButton, stopButton, reviewButton, duplicatesButton;
+        Button copyButton, ejectButton, folderButton, stopButton, reviewButton, duplicatesButton, skipButton;
         List<Skipped> lastSkipped = new List<Skipped>();
         Label safeLabel;
         bool hadDisc;
@@ -62,8 +62,16 @@ namespace DiscCopyHelper
             bar = new ProgressBar { Height = 18, Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(80, 10, 80, 10), Visible = false };
             status = new Label { AutoSize = true, TextAlign = ContentAlignment.TopCenter, MaximumSize = new Size(800, 0), UseMnemonic = false, Margin = new Padding(3, 8, 3, 8) };
             if (library.Folders.Count == 0) status.Text = "Before your first disc, open the \"Where to save\" tab and choose where your pictures should go.";
-            stopButton = Theme.Button("Stop copying", (s, e) => stop = true);
+            stopButton = Theme.Button("Stop copying", (s, e) => StopCopying());
             stopButton.Visible = false;
+            skipButton = Theme.Button("Skip this picture", (s, e) =>
+            {
+                library.SkipFile();
+                skipButton.Visible = false;
+                discState.Text = "Skipping...";
+            });
+            skipButton.Font = Theme.Font(13);
+            skipButton.Visible = false;
             reviewButton = Theme.Button("Review these pictures...", (s, e) => ReviewCopied());
             reviewButton.Font = Theme.Font(13);
             reviewButton.Visible = false;
@@ -73,7 +81,7 @@ namespace DiscCopyHelper
             duplicatesButton = Theme.Button("See duplicates...", (s, e) => ShowDuplicates());
             duplicatesButton.Visible = false;
             safeLabel = new Label { AutoSize = true, Visible = false, TextAlign = ContentAlignment.MiddleCenter, Padding = new Padding(14, 8, 14, 8), Font = Theme.Font(13, FontStyle.Bold) };
-            foreach (Control c in new Control[] { disc, discState, copyButton, others, bar, status, safeLabel, reviewButton, duplicatesButton, stopButton })
+            foreach (Control c in new Control[] { disc, discState, copyButton, others, bar, status, safeLabel, reviewButton, duplicatesButton, skipButton, stopButton })
             {
                 if (c != bar) c.Anchor = AnchorStyles.None;
                 layout.Controls.Add(c);
@@ -81,6 +89,15 @@ namespace DiscCopyHelper
             layout.Controls.Add(new Label { AutoSize = true });
             copyPage.Controls.Add(layout);
             copyPage.Controls.Add(Theme.Header("Copy a disc", "Put a disc in the computer, then press Copy this disc."));
+        }
+
+        /// Stopping can take a moment, so say at once that the press was noticed.
+        void StopCopying()
+        {
+            stop = true;
+            stopButton.Text = "Stopping...";
+            stopButton.Enabled = skipButton.Visible = false;
+            discState.Text = "Stopping...";
         }
 
         void Eject()
@@ -440,6 +457,15 @@ namespace DiscCopyHelper
                 var value = count == 0 ? 1000 : done * 1000 / count;
                 Ui(() => Progress(text, value));
             };
+            Action<string> say = text => Ui(() => { if (busy) discState.Text = text; });
+            library.Stuck = stuck => Ui(() =>
+            {
+                if (!busy || stop) return;
+                skipButton.Visible = stuck;
+                discState.Text = stuck ? "This picture is taking a long time. The disc may be scratched." : "Copying the disc...";
+            });
+            library.Releasing = waiting => say(!waiting ? "Copying the disc..."
+                : "Waiting for the disc drive. If this takes long, press the eject button on the drive.");
             var result = library.Copy(disc, name, (done, count, file) =>
             {
                 if (file == "") return;
@@ -525,6 +551,8 @@ namespace DiscCopyHelper
             var text = new StringBuilder(r.Cancelled ? "Stopped. " + r.Copied + " files were copied before stopping."
                 : r.Copied == 0 && r.Problems.Count == 0 && r.LeftDeleted.Count == 0 ? "You already have everything on this disc."
                 : "Done!  New: " + Library.Count(r.New) + ".\nYou already had: " + Library.Count(r.Skipped.Where(x => x.FullyCompared).Select(x => x.Source)) + ".");
+            int skipped = r.Problems.Count(p => p.Number == 219);
+            if (skipped > 0) text.Append("\nSkipped, not copied: " + skipped + ".");
             if (r.Repeats > 0) text.Append("\nThis disc had some files twice (" + r.Repeats + " in all). I kept one of each.");
             if (r.Folder != null) text.Append("\nSaved in: " + r.Folder);
             if (r.BackupWaiting > 0 && !library.BackupOverlaps) text.Append("\n" + r.BackupWaiting + " files still need a backup copy. Plug in the backup drive before the next disc.");

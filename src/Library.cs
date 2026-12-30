@@ -361,11 +361,11 @@ namespace DiscCopyHelper
         }
 
         /// Copy and return the hash of what was read, so the disc is only read once.
-        static string CopyHashing(string source, string target, Action<int> read = null)
+        static string CopyHashing(string source, string target, Action<int> read = null, Func<string, Stream> open = null)
         {
             using (var sha = SHA256.Create())
             {
-                using (var input = OpenSource(source))
+                using (var input = OpenSource(source, open ?? File.OpenRead))
                 using (var output = File.Create(target))
                 {
                     var buffer = new byte[1 << 20];
@@ -387,13 +387,13 @@ namespace DiscCopyHelper
             using (var stream = new FileStream(path, FileMode.Open, FileAccess.Write)) stream.Flush(true);
         }
 
-        static FileStream OpenSource(string path)
+        static Stream OpenSource(string path, Func<string, Stream> open)
         {
-            try { return File.OpenRead(path); }
+            try { return open(path); }
             catch (Exception ex) { throw new DiscReadException(ex); }
         }
 
-        static int ReadSource(FileStream input, byte[] buffer)
+        static int ReadSource(Stream input, byte[] buffer)
         {
             try { return input.Read(buffer, 0, buffer.Length); }
             catch (Exception ex) { throw new DiscReadException(ex); }
@@ -653,6 +653,10 @@ namespace DiscCopyHelper
             var targetRoot = Locate(target);
             var destination = Path.Combine(targetRoot, name);
             var temp = Path.Combine(targetRoot, ".copying.part");
+            int abandoned = 0;
+            foreach (var old in Directory.GetFiles(targetRoot, ".copying*.part"))
+                try { File.Delete(old); }
+                catch (Exception) { }   // expected: still held by a read that was given up on
 
             try
             {
@@ -671,6 +675,8 @@ namespace DiscCopyHelper
                         result.Skipped.Add(Skip(source, keptAt[twin], false));
                         continue;
                     }
+                    WaitForDrive(cancelled);
+                    if (cancelled()) { result.Cancelled = true; break; }
                     progress(Math.Min(step++, disc.Distinct - 1), disc.Distinct, Path.GetFileName(source));
                     if (isMovie && haveMovie)
                     {
@@ -682,7 +688,14 @@ namespace DiscCopyHelper
                     }
                     try
                     {
-                        var hash = CopyHashing(source, temp, BytesCopied);
+                        var hash = CopyFromDisc(source, temp, cancelled);
+                        if (hash == null)   // given up on: the abandoned read still owns that temporary file
+                        {
+                            temp = Path.Combine(targetRoot, ".copying" + ++abandoned + ".part");
+                            if (cancelled()) { result.Cancelled = true; break; }
+                            result.Problems.Add(new Problem(219, source));
+                            continue;
+                        }
                         bool known = AlreadyHave(hash, Path.GetFileName(source));
                         bool repeat = !seen.Add(hash);
                         if (known && WasDeleted(hash))
@@ -734,11 +747,13 @@ namespace DiscCopyHelper
                 catch (Exception ex) { result.Problems.Add(new Problem(209, temp, ex)); }
             }
             if (movie.Count > 0 && !haveMovie && !result.Cancelled
-                && result.Problems.Any(p => (p.Number == 203 || p.Number == 204 || p.Number == 205) && p.About != null && p.About.IndexOf("VIDEO_TS", StringComparison.OrdinalIgnoreCase) >= 0))
+                && result.Problems.Any(p => (p.Number == 203 || p.Number == 204 || p.Number == 205 || p.Number == 219) && p.About != null && p.About.IndexOf("VIDEO_TS", StringComparison.OrdinalIgnoreCase) >= 0))
                 result.Problems.Add(new Problem(207, destination));
+            // A skipped file whose second copy on the disc could be read is not missing after all.
+            result.Problems.RemoveAll(p => p.Number == 219 && disc.Twins.Any(t => t.Value == p.About && handled.Contains(t.Key)));
             progress(disc.Distinct, disc.Distinct, "");
             // Only a disc that was fully copied counts, so a scratched one is tried again.
-            result.Complete = !result.Cancelled && !result.Problems.Any(p => p.Number >= 202 && p.Number <= 205);
+            result.Complete = !result.Cancelled && !result.Problems.Any(p => (p.Number >= 202 && p.Number <= 205) || p.Number == 219);
             if (result.Complete && disc.Fingerprint != null)
                 try { Remember(disc.Fingerprint, result.Folder == null ? "" : Path.GetFileName(result.Folder)); }
                 catch (Exception ex) { result.Problems.Add(new Problem(217, disc.Fingerprint, ex)); }
