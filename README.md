@@ -5,6 +5,10 @@ skips duplicates, keeps a backup and lets you look through everything. It is bui
 someone who doesn't want to think about files: big buttons, plain words, and problems
 reported to whoever helps them.
 
+> **Disclaimer:** this repository was generated using AI (Claude Code), including the code,
+> tests and documentation. Review it before relying on it, and keep your original discs until
+> you have checked your copies. It comes with no warranty; see the [license](LICENSE).
+
 ![The main window with a disc ready to copy](docs/screenshots/copy.png)
 
 ## Features
