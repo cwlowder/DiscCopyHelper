@@ -108,7 +108,7 @@ namespace DiscCopyHelper
             deleteItem = Item("&Delete selected", DeleteSelected, Shortcut.Del);
             undoItem = Item("&Undo delete", UndoDelete, Shortcut.CtrlZ);
             selectAllItem = Item("Select &all", SelectAll, Shortcut.CtrlA);
-            var edit = new MenuItem("&Edit", new[] { undoItem, deleteItem, selectAllItem });
+            var edit = new MenuItem("&Edit", new[] { undoItem, deleteItem, selectAllItem, new MenuItem("-"), Item("&Find a picture or folder", Find, Shortcut.CtrlF) });
             var view = new MenuItem("&View", new[] {
                 Item("&Copy a disc", () => tabs.SelectedTab = copyPage, Shortcut.Ctrl1),
                 Item("My &pictures", () => tabs.SelectedTab = viewPage, Shortcut.Ctrl2),
@@ -131,8 +131,9 @@ namespace DiscCopyHelper
         void UpdateMenus()
         {
             bool onPictures = tabs.SelectedTab == viewPage;
-            deleteItem.Enabled = selectAllItem.Enabled = (onPictures || tabs.SelectedTab == deletedPage) && !busy;
-            undoItem.Enabled = lastDeleted.Count > 0 && !busy;
+            bool typing = search != null && search.Focused;
+            deleteItem.Enabled = selectAllItem.Enabled = (onPictures || tabs.SelectedTab == deletedPage) && !busy && !typing;
+            undoItem.Enabled = lastDeleted.Count > 0 && !busy && !typing;
             emptyItem.Enabled = updateItem.Enabled = !busy;
         }
 

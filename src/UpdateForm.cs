@@ -14,11 +14,11 @@ namespace DiscCopyHelper
         {
             Theme.Prepare(this);
             Text = "Update available";
-            ClientSize = new Size(480, 200);
+            ClientSize = new Size(480, 240);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MinimizeBox = MaximizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            var words = new Label { Dock = DockStyle.Fill, Text = "A new version of Disc Copy Helper is available (" + release.Version + "). You have " + Updater.Parse(Application.ProductVersion) + ".\n\nYour pictures and settings stay as they are." };
+            var words = new Label { Dock = DockStyle.Fill, Text = "A new version of Disc Copy Helper is available (" + release.Version + "). You have " + Updater.Parse(Application.ProductVersion) + ".\n\nUpdating closes the program and opens it again. You may lose progress on anything you haven't finished.\n\nYour saved pictures and settings stay as they are." };
             var progress = new ProgressBar { Dock = DockStyle.Bottom, Height = 16, Style = ProgressBarStyle.Marquee, Visible = false };
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
             var skip = Theme.Button("Skip");

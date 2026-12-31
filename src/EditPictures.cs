@@ -83,6 +83,7 @@ namespace DiscCopyHelper
                 var renamed = library.Rename(album.Path, typed);
                 place.Text = "Renamed to \"" + Path.GetFileName(renamed) + "\".";
                 lastDeleted = new List<Library.Moved>();
+                reselect = renamed;
                 if (lastFolder == album.Path) { lastFolder = renamed; duplicatesButton.Visible = false; }
             }
             catch (NameTakenException ex) { MessageBox.Show(this, ex.Message, "Rename folder", MessageBoxButtons.OK, MessageBoxIcon.Warning); }   // expected
