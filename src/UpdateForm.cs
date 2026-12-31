@@ -58,6 +58,7 @@ namespace DiscCopyHelper
             Controls.Add(progress);
             Controls.Add(buttons);
             AcceptButton = update;
+            ActiveControl = update;
             Theme.Finish(this);
         }
 
