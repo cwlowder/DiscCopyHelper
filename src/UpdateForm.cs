@@ -1,6 +1,7 @@
 // "A new version is available", with Update and Skip, and the check that leads to it.
 using System;
 using System.Drawing;
+using System.IO;
 using System.Net;
 using System.Threading;
 using System.Windows.Forms;
@@ -40,7 +41,7 @@ namespace DiscCopyHelper
                 {
                     Exception error = null;
                     try { updater.Install(release, exe); }
-                    catch (Exception ex) { error = ex; }   // passed to the window below
+                    catch (Exception ex) { error = ex; }   // expected when offline: dealt with below
                     BeginInvoke((Action)(() =>
                     {
                         working = false;
@@ -51,7 +52,10 @@ namespace DiscCopyHelper
                     }));
                 }) { IsBackground = true }.Start();
             };
-            FormClosing += (s, e) => { if (working) e.Cancel = true; };
+            FormClosing += (s, e) =>
+            {
+                if (working && e.CloseReason != CloseReason.WindowsShutDown && e.CloseReason != CloseReason.TaskManagerClosing) e.Cancel = true;
+            };
             buttons.Controls.AddRange(new Control[] { skip, update });
             Padding = new Padding(18);
             Controls.Add(words);
@@ -69,38 +73,62 @@ namespace DiscCopyHelper
     {
         Updater updater;
         Release offer;   // found, and waiting for a quiet moment to be shown
-        bool checkingUpdate;
+        bool checkingUpdate, updateAsked;
         public bool RestartWanted;
 
         /// "asked" is true from the menu: then every outcome is said out loud, skipped versions too.
         void CheckForUpdates(bool asked)
         {
+            updateAsked |= asked;   // if a check is already running, it answers out loud
             if (checkingUpdate) return;
             checkingUpdate = true;
             new Thread(() =>
             {
                 Release found = null;
                 Exception error = null;
+                bool skipped = false;
                 try
                 {
                     found = updater.Check(Application.ProductVersion);
-                    if (found != null && !asked && updater.Skipped(found)) found = null;
+                    skipped = found != null && updater.Skipped(found);
                 }
-                catch (Exception ex) { error = ex; }   // passed to the window below
+                catch (Exception ex) { error = ex; }   // expected when offline: dealt with below
                 try
                 {
                     Ui(() =>
                     {
                         checkingUpdate = false;
-                        offer = found;
-                        if (!asked) return;   // at startup, being offline is not worth mentioning
-                        if (error != null) Fail(error is WebException ? 702 : 701, Updater.LatestUrl, error);
+                        bool answer = updateAsked;
+                        updateAsked = false;
+                        offer = skipped && !answer ? null : found;
+                        if (!answer)
+                        {
+                            // Being offline is not worth mentioning. A real fault is noted quietly.
+                            if (error != null && !(error is WebException)) NoteUpdateFault(error);
+                        }
+                        else if (error != null) Fail(error is WebException ? 702 : 701, Updater.LatestUrl, error);
                         else if (found == null) MessageBox.Show(this, "You have the newest version.", Text);
+                        else if (busy) MessageBox.Show(this, "A new version is available. I'll offer it when I've finished what I'm doing.", Text);
                         else OfferUpdate();
                     });
                 }
                 catch (InvalidOperationException) { }   // expected: the program was closed meanwhile
             }) { IsBackground = true }.Start();
+        }
+
+        /// For the check at startup: into the problem log and a report, with nothing on screen.
+        void NoteUpdateFault(Exception error)
+        {
+            var problem = new Problem(701, Updater.LatestUrl, error);
+            var log = Path.Combine(home, "problems.txt");
+            try
+            {
+                File.AppendAllText(log, problem + Environment.NewLine);
+                if (Reporter.Current == null) return;
+                Reporter.Current.Queue(Reporter.Current.ErrorReport(Application.ProductVersion, new[] { problem }, "checking for an update"));
+                Reporter.Current.FlushInBackground();
+            }
+            catch (Exception ex) { library.Problems.Add(604, log, ex); }   // shown with the next problems
         }
 
         /// Never in the middle of copying, or on top of another window.

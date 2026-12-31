@@ -257,6 +257,36 @@ class Tests
         Updater.Tidy(exe);
         Check("tidied", false, File.Exists(exe + ".old"));
         listener.Stop();
+
+        // A connection that drops part way is a connection problem, not a fault in the program.
+        var drop = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 47615);
+        drop.Start();
+        var dropping = System.Threading.Tasks.Task.Run(() =>
+        {
+            using (var client = drop.AcceptTcpClient())
+            {
+                var stream = client.GetStream();
+                stream.Read(new byte[4096], 0, 4096);
+                var head = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\nabc");
+                stream.Write(head, 0, head.Length);
+            }
+        });
+        updater.Latest = "http://127.0.0.1:47615/";
+        string outcome = "no error";
+        try { updater.Check("1.0.0"); }
+        catch (System.Net.WebException) { outcome = "connection"; }   // expected
+        catch (Exception ex) { outcome = "other: " + ex.GetType().Name; }   // expected to fail the check below
+        Check("dropped download", "connection", outcome);
+        drop.Stop();
+
+        // The key built into the program is the one the release pipeline checks against.
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!Directory.Exists(Path.Combine(root.FullName, "release"))) root = root.Parent;
+        var published = System.Security.Cryptography.RSA.Create();
+        published.ImportFromPem(File.ReadAllText(Path.Combine(root.FullName, "release", "public-key.pem")));
+        var builtIn = new Updater(".").Key;
+        Check("public key matches: modulus", Convert.ToBase64String(published.ExportParameters(false).Modulus), Convert.ToBase64String(builtIn.Modulus));
+        Check("public key matches: exponent", Convert.ToBase64String(published.ExportParameters(false).Exponent), Convert.ToBase64String(builtIn.Exponent));
     }
 
     static Library Fresh()

@@ -112,7 +112,20 @@ namespace DiscCopyHelper
                 throw new InvalidDataException("The download isn't version " + release.Version + ".");
             }
             if (File.Exists(old)) File.Delete(old);
-            File.Move(exe, old);   // Windows allows renaming a program that is running
+            Swap(fresh, exe, old);
+        }
+
+        /// Puts "fresh" where the running program is. In one step where Windows allows it, so that
+        /// switching the computer off can't leave no program at all.
+        static void Swap(string fresh, string exe, string old)
+        {
+            try { File.Replace(fresh, exe, old); return; }
+            catch (Exception) { }   // expected on some drives: done in two steps below, which reports failure
+            if (File.Exists(exe))
+            {
+                if (File.Exists(old)) File.Delete(old);
+                File.Move(exe, old);   // Windows allows renaming a program that is running
+            }
             try { File.Move(fresh, exe); }
             catch (Exception) { File.Move(old, exe); throw; }   // expected to reach the window, which reports it
         }
@@ -125,25 +138,34 @@ namespace DiscCopyHelper
                 catch (Exception) { }   // expected: the old program is still closing; next time
         }
 
-        static byte[] Get(string url)
+        public TimeSpan Longest = TimeSpan.FromMinutes(2);   // for one whole download
+
+        /// Every way the connection can fail comes out as a WebException.
+        byte[] Get(string url)
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             var request = (HttpWebRequest)WebRequest.Create(url);
             request.UserAgent = "DiscCopyHelper";   // GitHub requires one
             request.Timeout = request.ReadWriteTimeout = 30000;
-            using (var response = request.GetResponse())
-            using (var stream = response.GetResponseStream())
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            try
             {
-                var all = new MemoryStream();
-                var buffer = new byte[81920];
-                int n;
-                while ((n = stream.Read(buffer, 0, buffer.Length)) > 0)
+                using (var response = request.GetResponse())
+                using (var stream = response.GetResponseStream())
                 {
-                    all.Write(buffer, 0, n);
-                    if (all.Length > Largest) throw new InvalidDataException("The download is far too big.");
+                    var all = new MemoryStream();
+                    var buffer = new byte[81920];
+                    int n;
+                    while ((n = stream.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        all.Write(buffer, 0, n);
+                        if (all.Length > Largest) throw new InvalidDataException("The download is far too big.");
+                        if (clock.Elapsed > Longest) throw new WebException("The download took too long.", WebExceptionStatus.Timeout);
+                    }
+                    return all.ToArray();
                 }
-                return all.ToArray();
             }
+            catch (IOException ex) { throw new WebException("The connection was lost.", ex); }
         }
     }
 }

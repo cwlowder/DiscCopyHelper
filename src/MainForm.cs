@@ -26,7 +26,7 @@ namespace DiscCopyHelper
         readonly TabPage copyPage = new TabPage("Copy a disc"), viewPage = new TabPage("My pictures"), drivePage = new TabPage("Where to save"), deletedPage = new TabPage("Deleted");
         readonly ToolStripStatusLabel place = new ToolStripStatusLabel { Spring = true, TextAlign = ContentAlignment.MiddleLeft };
 
-        MenuItem copyItem, folderItem, ejectItem, deleteItem, undoItem, selectAllItem, emptyItem;
+        MenuItem updateItem, copyItem, folderItem, ejectItem, deleteItem, undoItem, selectAllItem, emptyItem;
         bool busy;
         string lastResult;
         volatile bool stop;
@@ -122,7 +122,7 @@ namespace DiscCopyHelper
                 Item("&Report a problem or idea...", () => { using (var form = new FeedbackForm(library, home, lastResult)) form.ShowDialog(this); }),
                 Item("Open the problem &log", OpenLog),
                 new MenuItem("-"),
-                Item("Check for &updates...", () => CheckForUpdates(true)),
+                updateItem = Item("Check for &updates...", () => CheckForUpdates(true)),
                 Item("&About Disc Copy Helper", () => MessageBox.Show(this, "Disc Copy Helper " + Application.ProductVersion + "\nBuilt " + Reporter.Built + "\n\nCopies pictures and videos from CDs and DVDs.", "About")) });
             Menu = new MainMenu(new[] { file, edit, view, help });
         }
@@ -133,7 +133,7 @@ namespace DiscCopyHelper
             bool onPictures = tabs.SelectedTab == viewPage;
             deleteItem.Enabled = selectAllItem.Enabled = (onPictures || tabs.SelectedTab == deletedPage) && !busy;
             undoItem.Enabled = lastDeleted.Count > 0 && !busy;
-            emptyItem.Enabled = !busy;
+            emptyItem.Enabled = updateItem.Enabled = !busy;
         }
 
         void ShowTutorial()
