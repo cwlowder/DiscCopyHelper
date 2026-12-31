@@ -62,6 +62,10 @@ namespace DiscCopyHelper
                 discTimer.Tick += (t, a) => CheckDisc();
                 discTimer.Start();
                 CheckDisc();
+                updater = new Updater(home);
+                Updater.Tidy(Application.ExecutablePath);
+                discTimer.Tick += (t, a) => OfferUpdate();
+                CheckForUpdates(false);
                 FillDrives();
                 UpdateMenus();
                 ShowProblems();
@@ -118,6 +122,7 @@ namespace DiscCopyHelper
                 Item("&Report a problem or idea...", () => { using (var form = new FeedbackForm(library, home, lastResult)) form.ShowDialog(this); }),
                 Item("Open the problem &log", OpenLog),
                 new MenuItem("-"),
+                Item("Check for &updates...", () => CheckForUpdates(true)),
                 Item("&About Disc Copy Helper", () => MessageBox.Show(this, "Disc Copy Helper " + Application.ProductVersion + "\nBuilt " + Reporter.Built + "\n\nCopies pictures and videos from CDs and DVDs.", "About")) });
             Menu = new MainMenu(new[] { file, edit, view, help });
         }

@@ -189,6 +189,76 @@ class Tests
         Check("resume: follows a rename", "Better/a.jpg,Better/b.jpg,Better/c.jpg", string.Join(",", Media(P("main"))));
     }
 
+    // Updates, from a pretend GitHub on this computer with a key made for the test.
+    static void Updates()
+    {
+        Fresh();
+        var key = System.Security.Cryptography.RSA.Create(2048);
+        var program = Encoding.ASCII.GetBytes("new program");
+        var signature = key.SignData(program, System.Security.Cryptography.HashAlgorithmName.SHA256, System.Security.Cryptography.RSASignaturePadding.Pkcs1);
+        const string at = "http://127.0.0.1:47614/";
+        string tag = "v1.2.0";
+        var served = program;
+        var listener = new System.Net.HttpListener();
+        listener.Prefixes.Add(at);
+        listener.Start();
+        var server = System.Threading.Tasks.Task.Run(() =>
+        {
+            while (listener.IsListening)
+            {
+                System.Net.HttpListenerContext c;
+                try { c = listener.GetContext(); }
+                catch (Exception) { return; }   // expected: stopped
+                var path = c.Request.Url.AbsolutePath;
+                var body = path == "/exe" ? served : path == "/sig" ? signature : Encoding.UTF8.GetBytes(
+                    "{\"tag_name\":\"" + tag + "\",\"draft\":false,\"prerelease\":false,\"assets\":["
+                    + "{\"name\":\"DiscCopyHelper.exe\",\"browser_download_url\":\"" + at + "exe\"},"
+                    + "{\"name\":\"DiscCopyHelper.exe.sig\",\"browser_download_url\":\"" + at + "sig\"}]}");
+                if (path == "/none") c.Response.StatusCode = 404;
+                c.Response.OutputStream.Write(body, 0, body.Length);
+                c.Response.Close();
+            }
+        });
+        Directory.CreateDirectory(P("home"));
+        var updater = new Updater(P("home")) { Latest = at + "latest", Downloads = at, Key = key.ExportParameters(false), ReadVersion = p => "1.2.0" };
+        var release = updater.Check("1.1.0-3-gabc-dirty");
+        Check("update found", "1.2.0", release.Version.ToString());
+        Check("same version", true, updater.Check("1.2.0") == null);
+        Check("older release", true, updater.Check("1.10.0") == null);
+        tag = "nightly";
+        Check("not a version tag", true, updater.Check("1.1.0") == null);
+        tag = "v1.2.0";
+        updater.Latest = at + "none";
+        Check("nothing released", true, updater.Check("1.1.0") == null);
+        updater.Latest = at + "latest";
+        Check("not skipped yet", false, updater.Skipped(release));
+        updater.Skip(release);
+        Check("skipped", true, updater.Skipped(release));
+
+        var exe = P("app.exe");
+        File.WriteAllText(exe, "old program");
+        Func<string> refused = () =>
+        {
+            try { updater.Install(release, exe); return "installed"; }
+            catch (InvalidDataException) { return File.ReadAllText(exe); }   // expected: refused
+        };
+        served = Encoding.ASCII.GetBytes("tampered");
+        Check("unsigned program refused", "old program", refused());
+        served = program;
+        updater.ReadVersion = p => "1.0.0";
+        Check("old program passed off as new refused", "old program", refused());
+        updater.ReadVersion = p => "1.2.0";
+        updater.Downloads = "https://example.invalid/";
+        Check("download from elsewhere refused", "old program", refused());
+        updater.Downloads = at;
+        updater.Install(release, exe);
+        Check("installed", "new program", File.ReadAllText(exe));
+        Check("old one kept", "old program", File.ReadAllText(exe + ".old"));
+        Updater.Tidy(exe);
+        Check("tidied", false, File.Exists(exe + ".old"));
+        listener.Stop();
+    }
+
     static Library Fresh()
     {
         tmp = Path.Combine(Path.GetTempPath(), "dch-" + Guid.NewGuid().ToString("N"));
@@ -514,6 +584,7 @@ class Tests
 
         StuckDiscs();
         Resuming();
+        Updates();
 
         // Every "catch" must report its problem, pass it on, or say why it is expected.
         var source = new DirectoryInfo(AppContext.BaseDirectory);

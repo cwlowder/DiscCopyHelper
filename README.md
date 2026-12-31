@@ -46,11 +46,26 @@ Windows 10 and 11 normally include.
 To change the icon, edit `src/make_icon.py` and run it (needs Pillow).
 
 **Versions** come from git tags, so clone the repository rather than downloading a zip.
-To release, commit, then tag and build:
 
-    git tag -a v1.0.1 -m "What changed"
-    dotnet build src -c Release
-    git push --follow-tags
+## Releases and updates
+To release, push a new version tag from `main`, then approve the run under the repository's
+**Actions** tab:
+
+    git tag -a v1.2.3 -m "What changed"
+    git push origin v1.2.3
+
+`.github/workflows/release.yml` runs the tests, builds, signs the `.exe` and publishes a GitHub
+release. Never move or reuse a published tag: installed copies only notice a higher number.
+
+Installed copies ask GitHub for the latest release when they start, and from
+**Help > Check for updates**. They offer **Update** or **Skip**, never during a copy, and install only
+a release signed with the matching key, whose version is the one announced. `report.config`,
+settings and pictures are untouched.
+
+**If you fork this**, change the addresses and public key in `src/Updater.cs` and
+`release/public-key.pem`. Make a key with `openssl genrsa -out key.pem 3072`, keep it out of the
+repository, and store it as the `SIGNING_KEY` secret of an environment named `release`, limited to
+`v*` tags with a required reviewer. Keep a backup: GitHub never shows a secret again.
 
 ## Installing
 Copy `DiscCopyHelper.exe` to the Desktop and double-click it. The file is unsigned, so Windows
