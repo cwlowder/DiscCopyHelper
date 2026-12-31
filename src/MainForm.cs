@@ -177,6 +177,9 @@ namespace DiscCopyHelper
             folderItem.Enabled = ejectItem.Enabled = !value;
             copyButton.Enabled = copyItem.Enabled = !value && discReady;
             stopButton.Visible = bar.Visible = disc.Spinning = value;
+            stopButton.Enabled = true;
+            stopButton.Text = "Stop copying";
+            skipButton.Visible = false;
             drivePage.Enabled = deletedPage.Enabled = !value;
             UpdateMenus();
         }

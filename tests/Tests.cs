@@ -56,6 +56,139 @@ class Tests
         return lib.Copy(disc, Library.FolderName(disc.Date, name, new DateTime(2026, 1, 2)), (a, b, c) => { }, () => false);
     }
 
+    // A file on a scratched disc: reading it waits until the "drive" is released.
+    class StuckStream : MemoryStream
+    {
+        readonly System.Threading.ManualResetEvent release;
+        public StuckStream(System.Threading.ManualResetEvent release) { this.release = release; }
+        public override int Read(byte[] buffer, int offset, int count) { release.WaitOne(); throw new IOException("CRC error"); }
+    }
+
+    // A big healthy file: data keeps arriving, a little at a time.
+    class SlowStream : MemoryStream
+    {
+        int chunks = 60;
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            System.Threading.Thread.Sleep(50);
+            return chunks-- > 0 ? 1 : 0;
+        }
+    }
+
+    static void StuckDiscs()
+    {
+        var lib = Fresh();
+        Photo(P("disc", "a.jpg"), "a");
+        Photo(P("disc", "b.jpg"), "b");
+        Photo(P("disc", "c.jpg"), "c");
+        var release = new System.Threading.ManualResetEvent(false);
+        int offers = 0;
+        var notes = new List<string>();
+        var sent = new List<string>();
+        lib.StuckNote = (history, report) =>
+        {
+            var latest = history.TrimEnd().Split('\n').Last();
+            lock (notes) { notes.Add(latest); if (report) sent.Add(latest); }
+        };
+        lib.StuckAfter = TimeSpan.FromMilliseconds(300);
+        lib.OpenDisc = path => path.EndsWith("b.jpg") ? new StuckStream(release) : (Stream)File.OpenRead(path);
+        lib.Stuck = stuck =>
+        {
+            if (!stuck) return;
+            offers++;
+            lib.SkipFile();
+            new System.Threading.Timer(o => release.Set(), null, 800, -1);   // the drive gives up later
+        };
+        var r = Run(lib, P("disc"), "Scratched");
+        Check("skip: others copied", 2, r.Copied);
+        Check("skip: logged stuck, gave up, let go", 3, notes.Count);
+        Check("skip: two reports", 2, sent.Count);
+        Check("skip: says why it gave up", true, sent[0].Contains("Skip was pressed"));
+        Check("skip: says what the drive answered", true, sent[1].Contains("the drive let go") && sent[1].Contains("CRC error"));
+        Check("skip: offered only for the stuck file", 1, offers);
+        Check("skip: reported", "219", Codes(r.Problems));
+        Check("skip: disc not complete", false, r.Complete);
+        Check("skip: nothing half copied", 0, Directory.GetFiles(P("main"), "*.part", SearchOption.AllDirectories).Length);
+        lib.OpenDisc = File.OpenRead;
+        Check("skip: tried again later", 1, Run(lib, P("disc"), "Again").Copied);
+
+        // "Stop" works even though the read never comes back.
+        lib = Fresh();
+        Photo(P("disc", "a.jpg"), "a");
+        Photo(P("disc", "b.jpg"), "b");
+        var never = new System.Threading.ManualResetEvent(false);
+        bool stop = false;
+        lib.StuckAfter = TimeSpan.FromMilliseconds(200);
+        lib.StopGrace = TimeSpan.FromMilliseconds(200);
+        lib.OpenDisc = path => path.EndsWith("b.jpg") ? new StuckStream(never) : (Stream)File.OpenRead(path);
+        lib.Stuck = stuck => { if (stuck) stop = true; };
+        var disc = Library.Scan(P("disc"));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        r = lib.Copy(disc, "Stopped", (a, b, c) => { }, () => stop);
+        Check("stop while stuck: stopped", true, r.Cancelled && clock.Elapsed.TotalSeconds < 10);
+        Check("stop while stuck: earlier files kept", 1, r.Copied);
+        never.Set();
+
+        // Stopping part way through a healthy file is nothing to report.
+        lib = Fresh();
+        Photo(P("disc", "a.jpg"), "a");
+        var noted = new List<string>();
+        stop = false;
+        lib.StopGrace = TimeSpan.FromMilliseconds(200);
+        lib.OpenDisc = path => new SlowStream();
+        lib.BytesCopied = n => stop = true;
+        lib.StuckNote = (history, report) => noted.Add(history);
+        r = lib.Copy(Library.Scan(P("disc")), "Video", (a, b, c) => { }, () => stop);
+        System.Threading.Thread.Sleep(500);   // let the abandoned read end
+        Check("stop on a healthy file: stopped", true, r.Cancelled && r.Copied == 0);
+        Check("stop on a healthy file: nothing noted", 0, noted.Count);
+        Check("stop on a healthy file: nothing half copied", 0, Directory.GetFiles(P("main"), "*.part", SearchOption.AllDirectories).Length);
+    }
+
+    static void Resuming()
+    {
+        var lib = Fresh();
+        foreach (var n in new[] { "a", "b", "c", "d" }) Photo(P("disc", n + ".jpg"), n);
+        var read = new List<string>();
+        Func<string, Stream> open = path => { lock (read) read.Add(Path.GetFileName(path)); return File.OpenRead(path); };
+        lib.OpenDisc = open;
+        int files = 0;
+        var disc = Library.Scan(P("disc"));
+        var r = lib.Copy(disc, "Trip", (a, b, c) => { if (c != "") files = a; }, () => files >= 2);
+        var part = lib.PartlyCopied(disc.Fingerprint);
+        Check("resume: stopped part way", true, r.Cancelled && r.Copied > 0 && r.Copied < 4);
+        Check("resume: remembered", r.Copied, part.Done.Count);
+        Check("resume: total", 4, part.Total);
+
+        int first = r.Copied;
+        lib = new Library(P("home")) { Reserve = 0 };   // restart the program
+        lib.OpenDisc = open;
+        read.Clear();
+        r = lib.Copy(Library.Scan(P("disc")), "Another name", (a, b, c) => { }, () => false);
+        Check("resume: only the rest read", 4 - first, read.Count);
+        Check("resume: rest copied", 4 - first, r.Copied);
+        Check("resume: counted from last time", first, r.Earlier);
+        Check("resume: one folder", "Trip", string.Join(",", Directory.GetDirectories(P("main")).Select(Path.GetFileName).Where(n => n != Library.DeletedFolder)));
+        Check("resume: all there", 4, Media(P("main")).Count);
+        Check("resume: safe to put away", null, lib.WhyNotSafe(disc, r));
+        Check("resume: forgotten once complete", true, lib.PartlyCopied(disc.Fingerprint) == null);
+
+        // A file that failed is tried last, and one removed by hand is copied again.
+        lib = Fresh();
+        foreach (var n in new[] { "a", "b", "c" }) Photo(P("disc", n + ".jpg"), n);
+        lib.OpenDisc = path => path.EndsWith("a.jpg") ? throw new IOException("CRC") : (Stream)File.OpenRead(path);
+        disc = Library.Scan(P("disc"));
+        r = lib.Copy(disc, "Bad", (a, b, c) => { }, () => false);
+        Check("resume: failed file remembered", "a.jpg", string.Join(",", lib.PartlyCopied(disc.Fingerprint).Stuck));
+        var renamed = lib.Rename(P("main", "Bad"), "Better");
+        File.Delete(Path.Combine(renamed, "b.jpg"));
+        read.Clear();
+        lib.OpenDisc = open;
+        r = lib.Copy(Library.Scan(P("disc")), "x", (a, b, c) => { }, () => false);
+        Check("resume: removed one again, failed one last", "b.jpg,a.jpg", string.Join(",", read));
+        Check("resume: follows a rename", "Better/a.jpg,Better/b.jpg,Better/c.jpg", string.Join(",", Media(P("main"))));
+    }
+
     static Library Fresh()
     {
         tmp = Path.Combine(Path.GetTempPath(), "dch-" + Guid.NewGuid().ToString("N"));
@@ -378,6 +511,9 @@ class Tests
         Check("json code", "DCH-203", json.GetProperty("problems")[0].GetProperty("code").GetString());
         Check("json escaping", bad.About, json.GetProperty("problems")[0].GetProperty("about").GetString());
         Check("has timestamp", true, json.GetProperty("created_utc").GetString().EndsWith("Z"));
+
+        StuckDiscs();
+        Resuming();
 
         // Every "catch" must report its problem, pass it on, or say why it is expected.
         var source = new DirectoryInfo(AppContext.BaseDirectory);
