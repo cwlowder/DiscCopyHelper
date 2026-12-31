@@ -24,6 +24,7 @@ reported to whoever helps them.
   (files under 10 KB are ignored).
 - **Review, delete, rotate.** Deleting is undoable until you empty the deleted pictures.
 - **Search.** Find folders and pictures by name on **My pictures** (Ctrl+F).
+- **Two disc drives.** Pick one from a list; **Eject** opens only that one.
 - **Several drives.** Picture folders are filled in order, moving on when one is full.
 
 ## Screenshots
