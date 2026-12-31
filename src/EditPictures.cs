@@ -78,11 +78,13 @@ namespace DiscCopyHelper
                 typed = box.Text;
             }
             generation++;   // stop reading previews from the folder
+            listing++;   // and searching it
             try
             {
                 var renamed = library.Rename(album.Path, typed);
                 place.Text = "Renamed to \"" + Path.GetFileName(renamed) + "\".";
                 lastDeleted = new List<Library.Moved>();
+                reselect = renamed;
                 if (lastFolder == album.Path) { lastFolder = renamed; duplicatesButton.Visible = false; }
             }
             catch (NameTakenException ex) { MessageBox.Show(this, ex.Message, "Rename folder", MessageBoxButtons.OK, MessageBoxIcon.Warning); }   // expected

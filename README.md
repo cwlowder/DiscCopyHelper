@@ -23,6 +23,7 @@ reported to whoever helps them.
   backup copy. It is withheld if the disc may hold media in a format that isn't copied
   (files under 10 KB are ignored).
 - **Review, delete, rotate.** Deleting is undoable until you empty the deleted pictures.
+- **Search.** Find folders and pictures by name on **My pictures** (Ctrl+F).
 - **Several drives.** Picture folders are filled in order, moving on when one is full.
 
 ## Screenshots

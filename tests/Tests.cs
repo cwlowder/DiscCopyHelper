@@ -289,6 +289,19 @@ class Tests
         Check("public key matches: exponent", Convert.ToBase64String(published.ExportParameters(false).Exponent), Convert.ToBase64String(builtIn.Exponent));
     }
 
+    static void Searching()
+    {
+        var folder = Path.Combine("x", "Beach 2004");
+        var paths = new List<string> { Path.Combine(folder, "IMG_001.jpg"), Path.Combine(folder, "IMG_002.jpg"), Path.Combine(folder, "Dog.jpg") };
+        Func<string, string> found = typed => string.Join(",", DiscCopyHelper.Search.Files(typed, folder, paths).ConvertAll(p => Path.GetFileName(p)));
+        Check("no search finds all", "IMG_001.jpg,IMG_002.jpg,Dog.jpg", found(""));
+        Check("folder name finds all", "IMG_001.jpg,IMG_002.jpg,Dog.jpg", found("beach"));
+        Check("file name", "Dog.jpg", found("DOG"));
+        Check("folder and file words", "IMG_002.jpg", found("002  beach"));
+        Check("nothing", "", found("cat"));
+        Check("not the folders above", "", found("x"));
+    }
+
     static Library Fresh()
     {
         tmp = Path.Combine(Path.GetTempPath(), "dch-" + Guid.NewGuid().ToString("N"));
@@ -615,6 +628,7 @@ class Tests
         StuckDiscs();
         Resuming();
         Updates();
+        Searching();
 
         // Every "catch" must report its problem, pass it on, or say why it is expected.
         var source = new DirectoryInfo(AppContext.BaseDirectory);
