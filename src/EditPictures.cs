@@ -78,6 +78,7 @@ namespace DiscCopyHelper
                 typed = box.Text;
             }
             generation++;   // stop reading previews from the folder
+            listing++;   // and searching it
             try
             {
                 var renamed = library.Rename(album.Path, typed);

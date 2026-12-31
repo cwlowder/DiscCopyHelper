@@ -20,12 +20,16 @@ namespace DiscCopyHelper
         LoadingPanel picturesLoading;
         Label nothingYet;
         TextBox search;
+        Control searchPanel;
+        string requested = "", applied = "";   // the words being looked for, and those the screen shows
+        string lastShown;   // to come back to after a search that found nothing
+        readonly HashSet<string> reportedUnreadable = new HashSet<string>();
         System.Windows.Forms.Timer searchDelay;   // search when the typing pauses
         string reselect;   // the folder to stay on after its name changed
         Panel previewStrip;
         Label previewText;
         volatile int generation;
-        int listing;
+        volatile int listing;   // a newer listing cancels the one still running
         List<Library.Moved> lastDeleted = new List<Library.Moved>();
         readonly HashSet<string> reportedMissing = new HashSet<string>();   // warn once per drive
 
@@ -38,7 +42,11 @@ namespace DiscCopyHelper
         void BuildViewPage()
         {
             albums = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true, BorderStyle = BorderStyle.None };
-            albums.SelectedIndexChanged += (s, e) => ShowAlbum();
+            albums.SelectedIndexChanged += (s, e) =>
+            {
+                if (Chosen != null) lastShown = Chosen.Path;
+                ShowAlbum();
+            };
             albums.MouseDown += (s, e) =>   // right-click picks the folder under the mouse
             {
                 if (e.Button != MouseButtons.Right) return;
@@ -50,7 +58,7 @@ namespace DiscCopyHelper
                 Item("Review these pictures...", () => { if (Chosen != null) Review(Found(Chosen.Path)); }),
                 Item("Rename folder...", RenameFolder),
                 new MenuItem("-"),
-                Item("Delete this folder...", () => { if (Chosen != null) Delete(AllFiles(Chosen.Path), "everything in \"" + Chosen.Name + "\"" + (search.Text.Trim() == "" ? "" : ", including anything the search is hiding")); }) });
+                Item("Delete this folder...", () => { if (Chosen != null) Delete(AllFiles(Chosen.Path), "everything in \"" + Chosen.Name + "\"" + (applied == "" ? "" : ", including anything the search is hiding")); }) });
 
             thumbs = new ImageList { ImageSize = ThumbSize, ColorDepth = ColorDepth.Depth32Bit };
             files = new ListView { Dock = DockStyle.Fill, View = View.LargeIcon, LargeImageList = thumbs, MultiSelect = true, HideSelection = false, BorderStyle = BorderStyle.None };
@@ -76,7 +84,7 @@ namespace DiscCopyHelper
             var split = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1, Size = new Size(900, 400), SplitterDistance = 250, BackColor = SystemColors.ControlLight };
             split.Panel1.BackColor = split.Panel2.BackColor = SystemColors.Window;
             split.Panel1.Controls.Add(albums);
-            split.Panel1.Controls.Add(BuildSearch());
+            split.Panel1.Controls.Add(searchPanel = BuildSearch());
 
             previewStrip = new Panel { Dock = DockStyle.Top, Height = 34, Visible = false, BackColor = SystemColors.Info };
             previewText = new Label { AutoSize = true, Location = new Point(40, 7) };
@@ -132,16 +140,17 @@ namespace DiscCopyHelper
             };
             clear.Click += (s, e) => { search.Clear(); SearchNow(); search.Focus(); };
             // So Delete, Ctrl+A and Ctrl+Z work on the words being typed, not on pictures.
-            search.Enter += (s, e) => UpdateMenus();
-            search.Leave += (s, e) => UpdateMenus();
+            // (Enter and Leave come too early: the box doesn't have the focus yet, or still does.)
+            search.GotFocus += (s, e) => UpdateMenus();
+            search.LostFocus += (s, e) => UpdateMenus();
             return panel;
         }
 
         void SearchNow()
         {
             searchDelay.Stop();
+            if (search.Text.Trim() == requested) return;   // nothing new to look for
             generation++;
-            albums.Tag = "stale";
             FillAlbums();
         }
 
@@ -154,7 +163,7 @@ namespace DiscCopyHelper
         /// The pictures in a folder that can be reviewed, limited to what the search finds.
         List<string> Found(string folder)
         {
-            return Search.Files(search.Text, folder, Reviewable(folder));
+            return Search.Files(applied, folder, Reviewable(folder));
         }
 
         Album Chosen { get { return albums.SelectedItem as Album; } }
@@ -248,6 +257,7 @@ namespace DiscCopyHelper
         {
             generation++;
             files.Items.Clear();
+            HoldSearch();
             picturesLoading.Start("Deleting...");
             SetBusy(true);
             stopButton.Visible = false;
@@ -273,6 +283,7 @@ namespace DiscCopyHelper
             lastDeleted = new List<Library.Moved>();
             SetBusy(true);
             stopButton.Visible = false;
+            HoldSearch();
             picturesLoading.Start("Putting them back...");
             Background(() =>
             {
@@ -288,6 +299,14 @@ namespace DiscCopyHelper
 
         // ---- showing -------------------------------------------------------
 
+        /// No searching while files are on the move. SetBusy(false) allows it again.
+        void HoldSearch()
+        {
+            searchDelay.Stop();
+            listing++;
+            searchPanel.Enabled = false;
+        }
+
         /// Forget what is on screen and read it again.
         void Reload()
         {
@@ -302,7 +321,13 @@ namespace DiscCopyHelper
         {
             int mine = ++listing;
             var typed = search.Text.Trim();
-            if (albums.Items.Count == 0 && typed == "") picturesLoading.Start("Loading your pictures...");
+            requested = typed;
+            if (typed != applied)
+            {
+                nothingYet.Visible = false;
+                picturesLoading.Start(typed == "" ? "Loading your pictures..." : "Searching...");
+            }
+            else if (albums.Items.Count == 0 && typed == "") picturesLoading.Start("Loading your pictures...");
             Background(() =>
             {
                 var found = new List<Album>();
@@ -318,12 +343,18 @@ namespace DiscCopyHelper
                     }
                     catch (Exception ex) { library.Problems.Add(501, root, ex); }
                 }
+                var unreadable = new List<Problem>();
                 if (typed != "")
                     found = found.Where(a =>
                     {
+                        if (mine != listing) return false;
                         if (Search.Matches(typed, a.Name)) return true;
-                        try { return Search.Files(typed, a.Path, Directory.EnumerateFiles(a.Path, "*", SearchOption.AllDirectories).Where(IsShown)).Count > 0; }
-                        catch (Exception ex) { library.Problems.Add(502, a.Path, ex); return false; }
+                        try
+                        {
+                            var shown = Directory.EnumerateFiles(a.Path, "*", SearchOption.AllDirectories).TakeWhile(p => mine == listing).Where(IsShown);
+                            return Search.Files(typed, a.Path, shown).Count > 0;
+                        }
+                        catch (Exception ex) { unreadable.Add(new Problem(502, a.Path, ex)); return false; }   // shown below, once
                     }).ToList();
                 Ui(() =>
                 {
@@ -331,6 +362,8 @@ namespace DiscCopyHelper
                     picturesLoading.Stop();
                     foreach (var f in missing)
                         if (reportedMissing.Add(f.Id)) library.Problems.Add(403, f.Path);
+                    foreach (var p in unreadable)
+                        if (reportedUnreadable.Add(p.About)) library.Problems.Add(p.Number, p.About, p.Cause);
                     var sorted = found.OrderByDescending(a => a.Name).ToList();
                     // A new name may not match the search. Keeping the folder matters more.
                     if (typed != "" && reselect != null && !sorted.Any(a => a.Path == reselect))
@@ -343,11 +376,12 @@ namespace DiscCopyHelper
                     nothingYet.Visible = sorted.Count == 0;
                     if (nothingYet.Visible) nothingYet.BringToFront();
                     // Leave the screen alone if nothing changed.
-                    bool stale = albums.Tag != null;
+                    bool stale = albums.Tag != null || typed != applied;
+                    applied = typed;
                     if (stale || !sorted.Select(a => a.Path).SequenceEqual(albums.Items.Cast<Album>().Select(a => a.Path)))
                     {
                         albums.Tag = null;
-                        var selected = reselect ?? (Chosen == null ? null : Chosen.Path);
+                        var selected = reselect ?? lastShown;
                         reselect = null;
                         albums.BeginUpdate();
                         albums.Items.Clear();
@@ -374,7 +408,7 @@ namespace DiscCopyHelper
             previewStrip.Visible = false;
             picturesLoading.Start("Opening folder...");
 
-            var typed = search.Text.Trim();
+            var typed = applied;
 
             // Video previews use Windows, which needs an STA thread.
             var loader = new Thread(() =>

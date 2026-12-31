@@ -184,6 +184,7 @@ namespace DiscCopyHelper
             copyButton.Enabled = copyItem.Enabled = !value && discReady;
             stopButton.Visible = bar.Visible = disc.Spinning = value;
             stopButton.Enabled = true;
+            if (!value) searchPanel.Enabled = true;
             stopButton.Text = "Stop copying";
             skipButton.Visible = false;
             drivePage.Enabled = deletedPage.Enabled = !value;
