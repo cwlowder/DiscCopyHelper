@@ -62,11 +62,15 @@ namespace DiscCopyHelper
             { 604, "The problem log couldn't be written." },
             { 605, "The report couldn't be sent yet. It will be sent automatically later." },
             { 606, "The settings for sending reports couldn't be read, so reports aren't being sent." },
+            // Updates
+            { 701, "The update didn't work. The program has not been changed." },
+            { 702, "I couldn't reach the update service. Check the internet connection and try again later." },
+            { 703, "The update is installed. Please open Disc Copy Helper again." },
         };
 
         /// Everyday situations she can sort out herself. Shown as plain warnings: no code, no report.
         /// Codes are only for real faults that need looking into.
-        public static readonly HashSet<int> Warnings = new HashSet<int> { 206, 211, 212, 219, 301, 302, 304, 403, 404 };
+        public static readonly HashSet<int> Warnings = new HashSet<int> { 206, 211, 212, 219, 301, 302, 304, 403, 404, 702, 703 };
 
         public static string Code(int number) { return "DCH-" + number; }
 

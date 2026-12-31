@@ -1,0 +1,68 @@
+# Publishes a signed release when a version tag such as v1.2.3 is pushed.
+# The signing key is the SIGNING_KEY secret of the "release" environment, which needs approval.
+name: Release
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # Actions are pinned to exact commits, since what they build gets signed.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet run --project tests
+      - run: dotnet build src -c Release
+      - name: Check the program says it is this version
+        run: |
+          python3 - <<'PY'
+          import os, sys
+          data = open('src/bin/Release/net48/DiscCopyHelper.exe', 'rb').read()
+          at = data.find('ProductVersion'.encode('utf-16le'))
+          built = data[at:at + 80].decode('utf-16le', 'ignore').split('\0')[1]
+          wanted = os.environ['GITHUB_REF_NAME'][1:]
+          if built != wanted:
+              sys.exit('built %r, tag says %r' % (built, wanted))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: program
+          path: |
+            src/bin/Release/net48/DiscCopyHelper.exe
+          if-no-files-found: error
+
+  # Runs no code from the repository: it only signs what was built and publishes it.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: release
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: program
+      - name: Sign
+        env:
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
+          openssl dgst -sha256 -sign "$RUNNER_TEMP/key.pem" -out DiscCopyHelper.exe.sig DiscCopyHelper.exe
+          rm "$RUNNER_TEMP/key.pem"
+          # Fails here if the secret doesn't match the key built into the program.
+          openssl dgst -sha256 -verify release/public-key.pem -signature DiscCopyHelper.exe.sig DiscCopyHelper.exe
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" DiscCopyHelper.exe DiscCopyHelper.exe.sig --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes

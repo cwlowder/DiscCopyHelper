@@ -19,7 +19,7 @@ namespace DiscCopyHelper
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            bool first;
+            bool first, restart = false;
             using (new Mutex(true, "DiscCopyHelper", out first))
             {
                 if (!first) { MessageBox.Show("Disc Copy Helper is already open."); return; }
@@ -38,9 +38,18 @@ namespace DiscCopyHelper
                     ErrorDialog.Show(home, new[] { new Problem(102, home, ex) });
                     return;
                 }
-                try { Application.Run(new MainForm(library, home)); }
+                try
+                {
+                    var window = new MainForm(library, home);
+                    Application.Run(window);
+                    restart = window.RestartWanted;
+                }
                 catch (Exception ex) { ErrorDialog.Show(home, new[] { new Problem(101, null, ex) }); }
             }
+            // After an update. Only now, so the new copy doesn't think this one is still open.
+            if (restart)
+                try { Process.Start(Application.ExecutablePath); }
+                catch (Exception ex) { MessageBox.Show(Errors.Text(703) + "\n\n" + ex.Message, "Disc Copy Helper"); }
         }
     }
 }

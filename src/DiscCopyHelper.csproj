@@ -22,6 +22,7 @@
     <EmbeddedResource Include="logo.png" LogicalName="logo.png" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Drawing" />
+    <Reference Include="System.Runtime.Serialization" />
   </ItemGroup>
   <!-- A commit tagged v1.2.3 builds as 1.2.3. Later commits show as 1.2.3-4-gabc1234, and
        uncommitted changes add "-dirty". Without git or a tag the version stays 0.0.0. -->
