@@ -22,7 +22,7 @@ namespace DiscCopyHelper
         string shownFor;   // which disc the results on this page are about
         Label status, discState;
         DiscAnimation disc;
-        readonly TrayWatch tray = new TrayWatch();
+        TrayWatch tray = new TrayWatch();   // for the drive in use
         readonly Stopwatch checkTime = new Stopwatch();
         bool trayCheckFailed;
         ProgressBar bar;
@@ -36,6 +36,11 @@ namespace DiscCopyHelper
 
         // What is known about the disc in the drive, so it is only examined once.
         string discKey;
+        // The drive in use, and which drives had a disc at the last look.
+        string currentDrive;
+        List<string> wasReady = new List<string>(), driveNames = new List<string>();
+        ComboBox driveBox;
+        Control driveRow;   // only shown when there is more than one drive
         Library.PastDisc copiedBefore;
         Unfinished partlyCopied;
 
@@ -60,6 +65,11 @@ namespace DiscCopyHelper
             folderButton = Theme.Button("Copy from a folder...", (s, e) => CopyFolder());
             var others = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(3, 6, 3, 3) };
             others.Controls.AddRange(new Control[] { ejectButton, folderButton });
+            driveBox = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 240, Margin = new Padding(3, 3, 3, 8) };
+            driveBox.SelectionChangeCommitted += (s, e) => ChooseDrive();
+            driveRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Visible = false, Margin = new Padding(3, 0, 3, 8) };
+            driveRow.Controls.Add(new Label { Text = "Disc drive:", AutoSize = true, Margin = new Padding(3, 6, 6, 0) });
+            driveRow.Controls.Add(driveBox);
             bar = new ProgressBar { Height = 18, Anchor = AnchorStyles.Left | AnchorStyles.Right, Margin = new Padding(80, 10, 80, 10), Visible = false };
             status = new Label { AutoSize = true, TextAlign = ContentAlignment.TopCenter, MaximumSize = new Size(800, 0), UseMnemonic = false, Margin = new Padding(3, 8, 3, 8) };
             if (library.Folders.Count == 0) status.Text = "Before your first disc, open the \"Where to save\" tab and choose where your pictures should go.";
@@ -82,7 +92,7 @@ namespace DiscCopyHelper
             duplicatesButton = Theme.Button("See duplicates...", (s, e) => ShowDuplicates());
             duplicatesButton.Visible = false;
             safeLabel = new Label { AutoSize = true, Visible = false, TextAlign = ContentAlignment.MiddleCenter, Padding = new Padding(14, 8, 14, 8), Font = Theme.Font(13, FontStyle.Bold) };
-            foreach (Control c in new Control[] { disc, discState, copyButton, others, bar, status, safeLabel, reviewButton, duplicatesButton, skipButton, stopButton })
+            foreach (Control c in new Control[] { disc, driveRow, discState, copyButton, others, bar, status, safeLabel, reviewButton, duplicatesButton, skipButton, stopButton })
             {
                 if (c != bar) c.Anchor = AnchorStyles.None;
                 layout.Controls.Add(c);
@@ -120,6 +130,8 @@ namespace DiscCopyHelper
         {
             if (busy) return;
             var drives = Environment.GetLogicalDrives().Where(d => GetDriveType(d) == 5).ToList();   // 5 = CD/DVD, with or without a disc
+            // Only the drive in use: another may have a disc waiting.
+            if (drives.Contains(currentDrive)) drives = new List<string> { currentDrive };
             if (drives.Count == 0) { Fail(214, "Drives seen: " + string.Join(", ", Environment.GetLogicalDrives())); return; }
             status.Text = "Opening the disc tray...";
             Background(() =>
@@ -140,10 +152,43 @@ namespace DiscCopyHelper
             if (code != 0) library.Problems.Add(210, drive + " (Windows media error " + code + ")");
         }
 
-        /// The first CD/DVD drive with a readable disc, or null.
-        static string DiscDrive()
+        /// Every CD/DVD drive, with or without a disc.
+        static List<string> OpticalDrives()
         {
-            return Environment.GetLogicalDrives().FirstOrDefault(d => GetDriveType(d) == 5 && Directory.Exists(d));   // 5 = CD/DVD
+            return Environment.GetLogicalDrives().Where(d => GetDriveType(d) == 5).ToList();   // 5 = CD/DVD
+        }
+
+        /// The drive with the disc to work on, or null if the drive in use has none.
+        string DiscDrive()
+        {
+            var drive = currentDrive ?? OpticalDrives().FirstOrDefault(Directory.Exists);
+            return drive != null && Directory.Exists(drive) ? drive : null;
+        }
+
+        void ShowDrives(List<string> all, List<string> ready)
+        {
+            var names = all.Select(d => "Drive " + d.Substring(0, 2) + (ready.Contains(d) ? " (disc ready)" : " (empty)")).ToList();
+            if (!names.SequenceEqual(driveNames) && !driveBox.DroppedDown)
+            {
+                driveNames = names;
+                driveBox.Items.Clear();
+                driveBox.Items.AddRange(names.ToArray<object>());
+            }
+            int at = all.IndexOf(currentDrive);
+            if (!driveBox.DroppedDown && at < driveBox.Items.Count) driveBox.SelectedIndex = at;
+            driveRow.Visible = all.Count > 1;
+        }
+
+        void ChooseDrive()
+        {
+            var all = OpticalDrives();
+            int at = driveBox.SelectedIndex;
+            if (busy || at < 0 || at >= all.Count || all[at] == currentDrive) return;
+            currentDrive = all[at];
+            tray = new TrayWatch();   // what the other drive's tray did says nothing about this one
+            ClearResults();
+            ShowChecking("Checking for a disc...");
+            CheckDisc();
         }
 
         /// Keeps the copy page saying whether there is a disc. Runs off the window's
@@ -158,9 +203,12 @@ namespace DiscCopyHelper
             }
             checkingDisc = true;
             checkTime.Restart();
+            var wanted = currentDrive;
+            var before = wasReady;
             new Thread(() =>
             {
-                string drive = null, text;
+                string drive = null, chosen = wanted, text;
+                List<string> all = new List<string>(), ready = new List<string>();
                 Exception error = null;
                 string key = null;
                 var past = copiedBefore;
@@ -170,9 +218,12 @@ namespace DiscCopyHelper
                 string trayError = null;
                 try
                 {
-                    drive = DiscDrive();
+                    all = OpticalDrives();
+                    ready = all.Where(Directory.Exists).ToList();
+                    chosen = DiscChoice.Pick(all, ready, before, wanted);
+                    drive = ready.Contains(chosen) ? chosen : null;
                     text = drive != null ? "Disc ready in drive " + drive.Substring(0, 2)
-                        : Environment.GetLogicalDrives().Any(d => GetDriveType(d) == 5) ? "No disc inserted"
+                        : all.Count > 0 ? "No disc inserted"
                         : "No disc drive found on this computer";
                 }
                 catch (Exception ex) /* expected: reported below */ { error = ex; text = "I can't tell whether there is a disc."; }
@@ -198,12 +249,17 @@ namespace DiscCopyHelper
                 {
                     past = null;
                     partly = null;
-                    if (error == null) trayOpen = TrayOpen(out trayError);
+                    if (error == null) trayOpen = TrayOpen(chosen, out trayError);
                 }
                 Ui(() =>
                 {
                     checkingDisc = false;
                     if (busy) return;
+                    if (currentDrive != wanted) return;   // she changed drive meanwhile: check again
+                    if (wanted != null && chosen != wanted) tray = new TrayWatch();
+                    currentDrive = chosen;
+                    wasReady = ready;
+                    ShowDrives(all, ready);
                     bool waiting = tray.Waiting(trayOpen, drive != null, DateTime.Now);
                     if (trayError != null && !trayCheckFailed)
                     {
@@ -304,17 +360,10 @@ namespace DiscCopyHelper
             copyButton.Enabled = copyItem.Enabled = false;
         }
 
-        /// Asks each CD/DVD drive whether its tray is open.
-        static bool TrayOpen(out string error)
+        static bool TrayOpen(string drive, out string error)
         {
             error = null;
-            foreach (var drive in Environment.GetLogicalDrives().Where(d => GetDriveType(d) == 5))
-            {
-                string problem;
-                if (Tray.IsOpen(drive, out problem)) return true;
-                if (problem != null) error = problem;
-            }
-            return false;
+            return drive != null && Tray.IsOpen(drive, out error);
         }
 
         void ShowDuplicates()

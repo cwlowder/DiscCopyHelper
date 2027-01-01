@@ -179,7 +179,7 @@ namespace DiscCopyHelper
         void SetBusy(bool value)
         {
             busy = value;
-            folderButton.Enabled = ejectButton.Enabled = !value;
+            folderButton.Enabled = ejectButton.Enabled = driveBox.Enabled = !value;
             folderItem.Enabled = ejectItem.Enabled = !value;
             copyButton.Enabled = copyItem.Enabled = !value && discReady;
             stopButton.Visible = bar.Visible = disc.Spinning = value;

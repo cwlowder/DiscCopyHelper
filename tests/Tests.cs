@@ -302,6 +302,23 @@ class Tests
         Check("not the folders above", "", found("x"));
     }
 
+    static void Drives()
+    {
+        var all = new List<string> { "D:", "E:" };
+        var none = new List<string>();
+        var d = new List<string> { "D:" };
+        var e = new List<string> { "E:" };
+        Func<List<string>, List<string>, string, string> pick = (ready, was, current) => DiscCopyHelper.DiscChoice.Pick(all, ready, was, current);
+        Check("starts on the drive with a disc", "E:", pick(e, none, null));
+        Check("starts on the first when empty", "D:", pick(none, none, null));
+        Check("stays when another disc goes in", "E:", pick(all, e, "E:"));
+        Check("an empty drive can be picked", "E:", pick(d, d, "E:"));
+        Check("taking the disc out stays there", "D:", pick(e, all, "D:"));
+        Check("moves to a disc just put in", "E:", pick(e, none, "D:"));
+        Check("drive unplugged", "D:", DiscCopyHelper.DiscChoice.Pick(d, d, d, "E:"));
+        Check("no drives", true, DiscCopyHelper.DiscChoice.Pick(none, none, none, "D:") == null);
+    }
+
     static Library Fresh()
     {
         tmp = Path.Combine(Path.GetTempPath(), "dch-" + Guid.NewGuid().ToString("N"));
@@ -629,6 +646,7 @@ class Tests
         Resuming();
         Updates();
         Searching();
+        Drives();
 
         // Every "catch" must report its problem, pass it on, or say why it is expected.
         var source = new DirectoryInfo(AppContext.BaseDirectory);
