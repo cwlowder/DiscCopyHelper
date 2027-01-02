@@ -50,7 +50,8 @@ To change the icon, edit `src/make_icon.py` and run it (needs Pillow).
 **Versions** come from git tags, so clone the repository rather than downloading a zip.
 
 ## Releases and updates
-To release, push a new version tag from `main`, then approve the run under the repository's
+To release, first rename the "Unreleased" heading in `CHANGELOG.md` to the version number; the
+update window shows that section to the user. Then push a new version tag from `main` and approve the run under the repository's
 **Actions** tab:
 
     git tag -a v1.2.3 -m "What changed"
