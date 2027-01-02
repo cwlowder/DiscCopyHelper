@@ -16,6 +16,7 @@ namespace DiscCopyHelper
         public Version Version;
         public string ExeUrl, SignatureUrl;
         public string Notes = "";   // what's new in every version since the installed one
+        public Exception NotesError;   // why there is no list, if that is the program's fault
     }
 
     public class Updater
@@ -85,20 +86,21 @@ namespace DiscCopyHelper
             if (exe == null || signature == null) return null;
             var release = new Release { Version = version, ExeUrl = exe.Url, SignatureUrl = signature.Url };
             try { release.Notes = NotesBetween(mine, version); }
-            catch (Exception) { }   // expected: the update is still offered, without the list
+            catch (WebException) { }   // expected: a poor connection; the update is offered without the list
+            catch (Exception ex) { release.NotesError = ex; }   // the window records it, and still offers the update
             return release;
         }
 
-        T Read<T>(string url)
+        T Read<T>(string url, TimeSpan? limit = null)
         {
-            using (var stream = new MemoryStream(Get(url)))
+            using (var stream = new MemoryStream(Get(url, limit)))
                 return (T)new DataContractJsonSerializer(typeof(T)).ReadObject(stream);
         }
 
         /// What's new after "mine" up to "newest", newest first.
         string NotesBetween(Version mine, Version newest)
         {
-            var releases = Read<List<Answer>>(All).Where(a => !a.Draft && !a.Prerelease)
+            var releases = Read<List<Answer>>(All, ListLongest).Where(a => !a.Draft && !a.Prerelease)
                 .Select(a => new { Version = Parse(a.Tag), a.Body })
                 .Where(a => a.Version != null && a.Version > mine && a.Version <= newest)
                 .OrderByDescending(a => a.Version);
@@ -108,8 +110,17 @@ namespace DiscCopyHelper
         /// Release notes without the Markdown: one bullet to a line.
         static string Plain(string body)
         {
-            var lines = (body ?? "").Split('\n').Select(l => l.Trim())
-                .Where(l => l != "" && !l.StartsWith("#") && !l.StartsWith("**Full Changelog"))
+            var entries = new List<string>();
+            foreach (var raw in (body ?? "").Split('\n'))
+            {
+                var line = raw.Trim();
+                if (line == "" || line.StartsWith("#") || line.StartsWith("**Full Changelog")) continue;
+                // An indented line that isn't a bullet of its own is the rest of the one above.
+                if (entries.Count > 0 && char.IsWhiteSpace(raw[0]) && !line.StartsWith("- ") && !line.StartsWith("* "))
+                    entries[entries.Count - 1] += " " + line;
+                else entries.Add(line);
+            }
+            var lines = entries
                 .Select(l => l.StartsWith("- ") || l.StartsWith("* ") ? "\u2022 " + l.Substring(2) : l)
                 // GitHub's own notes end each line with who and where.
                 .Select(l => System.Text.RegularExpressions.Regex.Replace(l, @" by @\S+ in https://\S+$", "").Replace("**", "").Replace("`", ""))
@@ -172,14 +183,17 @@ namespace DiscCopyHelper
         }
 
         public TimeSpan Longest = TimeSpan.FromMinutes(2);   // for one whole download
+        // The list of what's new is optional, so it mustn't hold back the offer for long.
+        public TimeSpan ListLongest = TimeSpan.FromSeconds(5);
 
         /// Every way the connection can fail comes out as a WebException.
-        byte[] Get(string url)
+        byte[] Get(string url, TimeSpan? limit = null)
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             var request = (HttpWebRequest)WebRequest.Create(url);
             request.UserAgent = "DiscCopyHelper";   // GitHub requires one
-            request.Timeout = request.ReadWriteTimeout = 30000;
+            var longest = limit ?? Longest;
+            request.Timeout = request.ReadWriteTimeout = (int)Math.Min(30000, longest.TotalMilliseconds);
             var clock = System.Diagnostics.Stopwatch.StartNew();
             try
             {
@@ -193,7 +207,7 @@ namespace DiscCopyHelper
                     {
                         all.Write(buffer, 0, n);
                         if (all.Length > Largest) throw new InvalidDataException("The download is far too big.");
-                        if (clock.Elapsed > Longest) throw new WebException("The download took too long.", WebExceptionStatus.Timeout);
+                        if (clock.Elapsed > longest) throw new WebException("The download took too long.", WebExceptionStatus.Timeout);
                     }
                     return all.ToArray();
                 }

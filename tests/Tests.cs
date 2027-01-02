@@ -212,7 +212,7 @@ class Tests
                 var path = c.Request.Url.AbsolutePath;
                 var body = path == "/exe" ? served : path == "/sig" ? signature : path == "/all" ? Encoding.UTF8.GetBytes(
                     "[{\"tag_name\":\"v1.1.5\",\"body\":\"## What's Changed\\r\\n* Faster **search** by @someone in https://example.invalid/1\\r\\n\\r\\n**Full Changelog**: x\"},"
-                    + "{\"tag_name\":\"v1.2.0\",\"body\":\"- New thing\"},{\"tag_name\":\"v1.1.0\",\"body\":\"- Already have this\"},"
+                    + "{\"tag_name\":\"v1.2.0\",\"body\":\"- New\\r\\n  thing\"},{\"tag_name\":\"v1.1.0\",\"body\":\"- Already have this\"},"
                     + "{\"tag_name\":\"v1.3.0\",\"body\":\"- Not offered yet\"},{\"tag_name\":\"v1.1.7\",\"prerelease\":true,\"body\":\"- Trial\"},"
                     + "{\"tag_name\":\"v1.1.4\",\"body\":null}]") : Encoding.UTF8.GetBytes(
                     "{\"tag_name\":\"" + tag + "\",\"draft\":false,\"prerelease\":false,\"assets\":["
@@ -231,6 +231,10 @@ class Tests
         updater.All = at + "none";
         var unlisted = updater.Check("1.1.0");
         Check("offered without notes", "1.2.0 ", unlisted.Version + " " + unlisted.Notes);
+        Check("no list is not a fault", true, unlisted.NotesError == null);
+        updater.All = at + "sig";   // not JSON
+        var garbled = updater.Check("1.1.0");
+        Check("unreadable list is recorded", true, garbled.Version != null && garbled.NotesError != null);
         updater.All = at + "all";
         Check("same version", true, updater.Check("1.2.0") == null);
         Check("older release", true, updater.Check("1.10.0") == null);

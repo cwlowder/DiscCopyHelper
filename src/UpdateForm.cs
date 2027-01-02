@@ -108,6 +108,7 @@ namespace DiscCopyHelper
                         bool answer = updateAsked;
                         updateAsked = false;
                         offer = skipped && !answer ? null : found;
+                        if (found != null && found.NotesError != null) NoteUpdateFault(found.NotesError);
                         if (!answer)
                         {
                             // Being offline is not worth mentioning. A real fault is noted quietly.
