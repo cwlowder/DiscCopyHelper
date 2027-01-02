@@ -15,12 +15,15 @@ namespace DiscCopyHelper
     {
         public Version Version;
         public string ExeUrl, SignatureUrl;
+        public string Notes = "";   // what's new in every version since the installed one
+        public Exception NotesError;   // why there is no list, if that is the program's fault
     }
 
     public class Updater
     {
         // A fork needs its own address and key: see "Releases and updates" in the README.
         public const string LatestUrl = "https://api.github.com/repos/cwlowder/DiscCopyHelper/releases/latest";
+        public const string ListUrl = "https://api.github.com/repos/cwlowder/DiscCopyHelper/releases?per_page=100";
         public const string DownloadPrefix = "https://github.com/cwlowder/DiscCopyHelper/releases/download/";
         const string Modulus = "rzThCglQGOCjb0rrEzo0Vql3ToWSskr9ZFy3NMWFv2IXjVCxzvhQ2j4rnebVLbW8wrOTmCsSgK16AzF7uI09jB7Fr2x7fBUDnV5RQ+4klxZzQ1MCKaMnfgdNyi2AfAwoB6+6UyOSJrBvr0hTAxJdCXt2HT6NuBvbHOS3ScGf1k+h3gJ3YOCwQweRo+AeFL3eRW1zXKC7N141RzHdXhlVxb/0V6rPhN/EA94iOZP9DsLFEYrx9sdegw3zAevmbyNS79Z68JzBMLQpBCIQXGjBnW/z4gNAv4elNesSPIdiw7DONwCjhmSh4zQMo2sF3Q3xyQ2kPnBC4KniBpWAqsABWhZ+1lXrxQtJ22kxDcF5VlYUMkTxoeQUJaPYEABre3rZ0UAZTe3FJIjeWA+yU4fYcTAIpMZP50UOEc2lCdwwPDHOz20xkcHEOWGl84MAFjfo1Q0COwMCm9u6lROXQ5Pfc6VXJNfCv4N3wWeeCNH25yOtuSfq5k5H3iiAwpM8ZuE3";   // matches release/public-key.pem
         const string Exponent = "AQAB";
@@ -29,7 +32,7 @@ namespace DiscCopyHelper
         const int Largest = 50 * 1024 * 1024;
 
         // Changed only by the tests.
-        public string Latest = LatestUrl, Downloads = DownloadPrefix;
+        public string Latest = LatestUrl, All = ListUrl, Downloads = DownloadPrefix;
         public RSAParameters Key = new RSAParameters { Modulus = Convert.FromBase64String(Modulus), Exponent = Convert.FromBase64String(Exponent) };
         public Func<string, string> ReadVersion = path => System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion;
 
@@ -47,6 +50,7 @@ namespace DiscCopyHelper
             [DataMember(Name = "tag_name")] public string Tag = null;
             [DataMember(Name = "draft")] public bool Draft = false;
             [DataMember(Name = "prerelease")] public bool Prerelease = false;
+            [DataMember(Name = "body")] public string Body = null;
             [DataMember(Name = "assets")] public List<Asset> Assets = null;
         }
 
@@ -66,8 +70,7 @@ namespace DiscCopyHelper
             Answer answer;
             try
             {
-                using (var stream = new MemoryStream(Get(Latest)))
-                    answer = (Answer)new DataContractJsonSerializer(typeof(Answer)).ReadObject(stream);
+                answer = Read<Answer>(Latest);
             }
             catch (WebException ex)
             {
@@ -81,7 +84,48 @@ namespace DiscCopyHelper
             var exe = answer.Assets.FirstOrDefault(a => a.Name == ExeName);
             var signature = answer.Assets.FirstOrDefault(a => a.Name == SignatureName);
             if (exe == null || signature == null) return null;
-            return new Release { Version = version, ExeUrl = exe.Url, SignatureUrl = signature.Url };
+            var release = new Release { Version = version, ExeUrl = exe.Url, SignatureUrl = signature.Url };
+            try { release.Notes = NotesBetween(mine, version); }
+            catch (WebException) { }   // expected: a poor connection; the update is offered without the list
+            catch (Exception ex) { release.NotesError = ex; }   // the window records it, and still offers the update
+            return release;
+        }
+
+        T Read<T>(string url, TimeSpan? limit = null)
+        {
+            using (var stream = new MemoryStream(Get(url, limit)))
+                return (T)new DataContractJsonSerializer(typeof(T)).ReadObject(stream);
+        }
+
+        /// What's new after "mine" up to "newest", newest first.
+        string NotesBetween(Version mine, Version newest)
+        {
+            var releases = Read<List<Answer>>(All, ListLongest).Where(a => !a.Draft && !a.Prerelease)
+                .Select(a => new { Version = Parse(a.Tag), a.Body })
+                .Where(a => a.Version != null && a.Version > mine && a.Version <= newest)
+                .OrderByDescending(a => a.Version);
+            return string.Join("\r\n\r\n", releases.Select(r => "Version " + r.Version + "\r\n" + Plain(r.Body)));
+        }
+
+        /// Release notes without the Markdown: one bullet to a line.
+        static string Plain(string body)
+        {
+            var entries = new List<string>();
+            foreach (var raw in (body ?? "").Split('\n'))
+            {
+                var line = raw.Trim();
+                if (line == "" || line.StartsWith("#") || line.StartsWith("**Full Changelog")) continue;
+                // An indented line that isn't a bullet of its own is the rest of the one above.
+                if (entries.Count > 0 && char.IsWhiteSpace(raw[0]) && !line.StartsWith("- ") && !line.StartsWith("* "))
+                    entries[entries.Count - 1] += " " + line;
+                else entries.Add(line);
+            }
+            var lines = entries
+                .Select(l => l.StartsWith("- ") || l.StartsWith("* ") ? "\u2022 " + l.Substring(2) : l)
+                // GitHub's own notes end each line with who and where.
+                .Select(l => System.Text.RegularExpressions.Regex.Replace(l, @" by @\S+ in https://\S+$", "").Replace("**", "").Replace("`", ""))
+                .ToList();
+            return lines.Count == 0 ? "\u2022 Fixes and improvements." : string.Join("\r\n", lines);
         }
 
         string SkipFile { get { return Path.Combine(home, "skipped-update.txt"); } }
@@ -139,14 +183,17 @@ namespace DiscCopyHelper
         }
 
         public TimeSpan Longest = TimeSpan.FromMinutes(2);   // for one whole download
+        // The list of what's new is optional, so it mustn't hold back the offer for long.
+        public TimeSpan ListLongest = TimeSpan.FromSeconds(5);
 
         /// Every way the connection can fail comes out as a WebException.
-        byte[] Get(string url)
+        byte[] Get(string url, TimeSpan? limit = null)
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             var request = (HttpWebRequest)WebRequest.Create(url);
             request.UserAgent = "DiscCopyHelper";   // GitHub requires one
-            request.Timeout = request.ReadWriteTimeout = 30000;
+            var longest = limit ?? Longest;
+            request.Timeout = request.ReadWriteTimeout = (int)Math.Min(30000, longest.TotalMilliseconds);
             var clock = System.Diagnostics.Stopwatch.StartNew();
             try
             {
@@ -160,7 +207,7 @@ namespace DiscCopyHelper
                     {
                         all.Write(buffer, 0, n);
                         if (all.Length > Largest) throw new InvalidDataException("The download is far too big.");
-                        if (clock.Elapsed > Longest) throw new WebException("The download took too long.", WebExceptionStatus.Timeout);
+                        if (clock.Elapsed > longest) throw new WebException("The download took too long.", WebExceptionStatus.Timeout);
                     }
                     return all.ToArray();
                 }

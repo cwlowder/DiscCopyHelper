@@ -62,7 +62,15 @@ jobs:
           rm "$RUNNER_TEMP/key.pem"
           # Fails here if the secret doesn't match the key built into the program.
           openssl dgst -sha256 -verify release/public-key.pem -signature DiscCopyHelper.exe.sig DiscCopyHelper.exe
+      - name: Release notes
+        run: |
+          # This version's section of the change log. A tag can't be redone, so don't fail without one.
+          awk -v heading="## ${GITHUB_REF_NAME#v}" '{ sub(/\r$/, "") } /^## / { on = ($0 == heading); next } on' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::warning::CHANGELOG.md has no section for $GITHUB_REF_NAME"
+            echo "- Fixes and improvements." > notes.md
+          fi
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" DiscCopyHelper.exe DiscCopyHelper.exe.sig --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" DiscCopyHelper.exe DiscCopyHelper.exe.sig --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md

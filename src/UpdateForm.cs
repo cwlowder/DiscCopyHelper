@@ -14,11 +14,12 @@ namespace DiscCopyHelper
         {
             Theme.Prepare(this);
             Text = "Update available";
-            ClientSize = new Size(480, 240);
+            bool listed = release.Notes != "";
+            ClientSize = new Size(520, listed ? 470 : 240);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MinimizeBox = MaximizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            var words = new Label { Dock = DockStyle.Fill, Text = "A new version of Disc Copy Helper is available (" + release.Version + "). You have " + Updater.Parse(Application.ProductVersion) + ".\n\nUpdating closes the program and opens it again. You may lose progress on anything you haven't finished.\n\nYour saved pictures and settings stay as they are." };
+            var words = new Label { Dock = listed ? DockStyle.Top : DockStyle.Fill, Height = 130, Text = "A new version of Disc Copy Helper is available (" + release.Version + "). You have " + Updater.Parse(Application.ProductVersion) + ".\n\nUpdating closes the program and opens it again. You may lose progress on anything you haven't finished.\n\nYour saved pictures and settings stay as they are." };
             var progress = new ProgressBar { Dock = DockStyle.Bottom, Height = 16, Style = ProgressBarStyle.Marquee, Visible = false };
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, FlowDirection = FlowDirection.RightToLeft };
             var skip = Theme.Button("Skip");
@@ -58,6 +59,12 @@ namespace DiscCopyHelper
             };
             buttons.Controls.AddRange(new Control[] { skip, update });
             Padding = new Padding(18);
+            if (listed)
+            {
+                var heading = new Label { Text = "What's new:", Dock = DockStyle.Top, Height = 24 };
+                Controls.Add(new TextBox { Text = release.Notes, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Dock = DockStyle.Fill, BackColor = SystemColors.Window });
+                Controls.Add(heading);
+            }
             Controls.Add(words);
             Controls.Add(progress);
             Controls.Add(buttons);
@@ -101,6 +108,7 @@ namespace DiscCopyHelper
                         bool answer = updateAsked;
                         updateAsked = false;
                         offer = skipped && !answer ? null : found;
+                        if (found != null && found.NotesError != null) NoteUpdateFault(found.NotesError);
                         if (!answer)
                         {
                             // Being offline is not worth mentioning. A real fault is noted quietly.
